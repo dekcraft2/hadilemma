@@ -6,7 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   // Shown in the hub footer, so you can tell which version is live.
-  define: { __APP_VERSION__: JSON.stringify('4') },
+  define: { __APP_VERSION__: JSON.stringify('5') },
   server: {
     host: true,
     allowedHosts: true,

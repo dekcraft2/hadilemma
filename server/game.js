@@ -14,14 +14,14 @@ export const DURATIONS = {
   roundIntro: 4500 * SCALE,
   writing: 60000 * SCALE,
   voting: 60000 * SCALE,
-  reveal: 20000 * SCALE,
+  reveal: 13000 * SCALE,
   scores: 10000 * SCALE,
 };
-// Intro tutorial: one slide per rule, slow enough to read out loud.
-// Optional slides follow the lobby toggles: 19s with both off, ~25s with one, 30s with both on.
-export const TUTORIAL_MS = { hello: 4000, write: 5500, vote: 5500, guess: 5500, chaser: 5500, go: 4000 };
+// Intro tutorial: one slide per rule, slow enough to read out loud (7.5s per rule slide).
+// Optional slides follow the lobby toggles: ~32s with both off, ~39s with one, ~47s with both on.
+export const TUTORIAL_MS = { hello: 4500, goal: 7500, vote: 7500, score: 7500, guess: 7500, chaser: 7500, go: 4500 };
 export const tutorialScenes = (settings) => [
-  'hello', 'write', 'vote',
+  'hello', 'goal', 'vote', 'score',
   ...(settings.secretAuthor ? ['guess'] : []),
   ...(settings.drinking ? ['chaser'] : []),
   'go',

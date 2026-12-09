@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { emit } from '../socket.js';
-import { sfx, isSoundOn, setSoundOn } from '../sound.js';
+import { sfx, isSoundOn, setSoundOn, music, isMusicOn, setMusicOn } from '../sound.js';
 import { useRemaining } from '../components/ui.jsx';
 import HostTutorial from './HostTutorial.jsx';
 import { HostLobby, HostRoundIntro, HostWriting, HostVoting, HostReveal, HostScores, HostGameOver } from './HostScreens.jsx';
+
+/** Background music: a peppy loop for the tutorial, a chill one while people type and vote. */
+function useHostMusic(phase) {
+  useEffect(() => {
+    const track = phase === 'tutorial' ? 'intro' : phase === 'writing' || phase === 'voting' ? 'chill' : null;
+    // fade out quickly before the reveal drumroll, gently everywhere else
+    music.set(track, phase === 'reveal' ? 0.35 : 0.9);
+  }, [phase]);
+  useEffect(() => () => music.set(null, 0.3), []);
+}
 
 /** Plays party cues on the host screen based on what changed in the state. */
 function useHostSounds(state, offset) {
@@ -47,6 +57,7 @@ function useHostSounds(state, offset) {
 
 function ControlBar({ state, onToast }) {
   const [sound, setSound] = useState(isSoundOn());
+  const [musicOn, setMusic] = useState(isMusicOn());
   const [fs, setFs] = useState(!!document.fullscreenElement);
   useEffect(() => {
     const h = () => setFs(!!document.fullscreenElement);
@@ -78,6 +89,10 @@ function ControlBar({ state, onToast }) {
           onClick={() => { setSoundOn(!sound); setSound(!sound); if (!sound) sfx.blip(); }}>
           {sound ? '🔊 סאונד' : '🔇 סאונד'}
         </button>
+        <button className={`btn px-3 py-1.5 text-sm ${musicOn && sound ? 'bg-white/10 hover:bg-white/20' : 'bg-white/5 text-white/50'}`} aria-pressed={musicOn}
+          onClick={() => { setMusicOn(!musicOn); setMusic(!musicOn); }}>
+          {musicOn ? '🎵 מוזיקה' : '🎵 מוזיקה: כבויה'}
+        </button>
         <button className="btn bg-white/10 px-3 py-1.5 text-sm hover:bg-white/20"
           onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())}>
           {fs ? '🗗' : '⛶'} מסך מלא
@@ -89,6 +104,7 @@ function ControlBar({ state, onToast }) {
 
 export default function HostApp({ state, offset, onToast, onLeave }) {
   useHostSounds(state, offset);
+  useHostMusic(state.phase);
   const props = { state, offset, onToast, onLeave };
   const screens = {
     lobby: HostLobby,

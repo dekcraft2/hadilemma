@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import { Logo } from '../components/ui.jsx';
+import { loadProfile, saveAvatar, saveName } from '../profile.js';
 
 export const AVATARS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐵', '🐯', '🐨', '🐧', '🦖', '👽', '🤖', '👻', '🍕', '🌵', '🔥', '🍉'];
 
 export default function JoinScreen({ initialCode = '', onJoin, onBack }) {
   const [code, setCode] = useState(initialCode);
-  const [name, setName] = useState(() => localStorage.getItem('hadilemma.name') || '');
-  const [avatar, setAvatar] = useState(() => AVATARS[Math.floor(Math.random() * AVATARS.length)]);
+  const [name, setName] = useState(() => loadProfile().name);
+  const [avatar, setAvatar] = useState(() => {
+    const saved = loadProfile().avatar;
+    return AVATARS.includes(saved) ? saved : AVATARS[Math.floor(Math.random() * AVATARS.length)];
+  });
   const [busy, setBusy] = useState(false);
   const ready = code.length === 4 && name.trim().length > 0;
 
@@ -14,7 +18,8 @@ export default function JoinScreen({ initialCode = '', onJoin, onBack }) {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true);
-    localStorage.setItem('hadilemma.name', name.trim());
+    saveName(name.trim());
+    saveAvatar(avatar);
     await onJoin({ code, name: name.trim(), avatar });
     setBusy(false);
   };
@@ -45,7 +50,7 @@ export default function JoinScreen({ initialCode = '', onJoin, onBack }) {
           <span className="font-display text-lg font-bold">בחרו דמות</span>
           <div className="grid grid-cols-6 gap-2">
             {AVATARS.map((a) => (
-              <button type="button" key={a} onClick={() => setAvatar(a)}
+              <button type="button" key={a} onClick={() => { setAvatar(a); saveAvatar(a); }}
                 className={`btn aspect-square text-3xl ${avatar === a ? 'scale-110 bg-agree/25 ring-2 ring-agree' : 'bg-panel'}`}>
                 {a}
               </button>

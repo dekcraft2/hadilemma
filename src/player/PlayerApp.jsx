@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { emit } from '../socket.js';
 import { vibrate } from '../sound.js';
+import { saveAvatar } from '../profile.js';
 import { Avatar, Plus, PromptText, TimerBar, colorFor, fmt, useRemaining } from '../components/ui.jsx';
 
 const Card = ({ children, className = '' }) => <div className={`glass rounded-3xl p-5 ${className}`}>{children}</div>;
@@ -15,6 +16,7 @@ function Lobby({ state, me, onToast, onLeave }) {
   const pick = async (avatar) => {
     const res = await emit('player:update', { avatar });
     if (!res.ok) onToast(res.error);
+    else saveAvatar(avatar);
   };
   return (
     <>
