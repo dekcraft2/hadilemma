@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreDilemma, joinNames } from './scoring.js';
-import { PROMPTS, FINAL_PROMPTS, BLANK } from './prompts.js';
+import { PROMPTS, FINAL_PROMPTS, BLANK, TEN_BUT_PROMPTS, TEN_BUT_FINAL_PROMPTS } from './prompts.js';
 
 const ids = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
 const run = (A, D, round = 1) => scoreDilemma({ agreeIds: ids('a', A), disagreeIds: ids('d', D), round });
@@ -52,13 +52,16 @@ test('voter points: 150 for all on a max split, else 250 for the majority only',
   assert.equal(maj.outcome, 'minority');
 });
 
-test('final round doubles every score', () => {
+test('final round multiplies every score by 1.5', () => {
   const r = run(2, 1, 3);
-  assert.equal(r.authorScore, 2000);
-  assert.equal(r.voterPoints.a0, 300);
+  assert.equal(r.multiplier, 1.5);
+  assert.equal(r.authorScore, 1500);
+  assert.equal(r.voterPoints.a0, 225);
   const m = run(3, 1, 3);
-  assert.equal(m.authorScore, 1000);
-  assert.equal(m.voterPoints.a0, 500);
+  assert.equal(m.authorScore, 750);
+  assert.equal(m.voterPoints.a0, 375);
+  // V=6, 4/2 → base 667 → round(667 * 1.5) = 1001 (rounded once, from the base score)
+  assert.equal(run(4, 2, 3).authorScore, 1001);
 });
 
 test('edge cases: one voter and no voters', () => {
@@ -96,5 +99,16 @@ test('guessing: +200 per correct guess, poker-face bonus only when nobody is rig
   assert.equal(p.pokerFace, true);
   assert.equal(p.pokerFaceBonus, 250);
   assert.equal(scoreGuesses({ authorId: 'x', guesses: {} }).pokerFace, false, 'no voters → no bonus');
-  assert.equal(scoreGuesses({ authorId: 'x', guesses: { a: 'x' }, multiplier: 2 }).guessPoints.a, 400);
+  assert.equal(scoreGuesses({ authorId: 'x', guesses: { a: 'x' }, multiplier: 1.5 }).guessPoints.a, 300);
+  assert.equal(scoreGuesses({ authorId: 'x', guesses: { a: 'y' }, multiplier: 1.5 }).pokerFaceBonus, 375);
+});
+
+test('"סבבה והכל, אבל..." bank: 30+ prompts ending with the blank', () => {
+  assert.ok(TEN_BUT_PROMPTS.length >= 30);
+  const all = [...TEN_BUT_PROMPTS, ...TEN_BUT_FINAL_PROMPTS, ...PROMPTS, ...FINAL_PROMPTS];
+  assert.equal(new Set(all.map((p) => p.id)).size, all.length);
+  for (const p of [...TEN_BUT_PROMPTS, ...TEN_BUT_FINAL_PROMPTS]) {
+    assert.ok(p.text.endsWith('סבבה והכל, אבל ______'), p.id);
+    assert.equal(p.text.split(BLANK).length, 2, p.id);
+  }
 });

@@ -3,6 +3,9 @@
 export const AUTHOR_MAX = 1000;
 export const VOTER_SPLIT_POINTS = 150;
 export const VOTER_MAJORITY_POINTS = 250;
+export const FINAL_MULTIPLIER = 1.5;
+/** Applies a round multiplier to a base score: Math.round(base * multiplier). */
+export const boost = (base, multiplier) => Math.round(base * multiplier);
 
 /**
  * @param {{ agreeIds: string[], disagreeIds: string[], round: number, finalRound?: number }} input
@@ -12,7 +15,7 @@ export function scoreDilemma({ agreeIds, disagreeIds, round, finalRound = 3 }) {
   const A = agreeIds.length;
   const D = disagreeIds.length;
   const V = A + D;
-  const multiplier = round === finalRound ? 2 : 1;
+  const multiplier = round === finalRound ? FINAL_MULTIPLIER : 1;
 
   if (V === 0) {
     return {
@@ -37,7 +40,7 @@ export function scoreDilemma({ agreeIds, disagreeIds, round, finalRound = 3 }) {
   const actualDiff = Math.abs(A - D);
   // With a single voter minDiff === maxDiff; that vote is by definition the best possible split.
   const splitAccuracy = maxDiff === minDiff ? 1 : 1 - (actualDiff - minDiff) / (maxDiff - minDiff);
-  const authorScore = Math.round(AUTHOR_MAX * splitAccuracy) * multiplier;
+  const authorScore = boost(Math.round(AUTHOR_MAX * splitAccuracy), multiplier);
 
   const unanimous = A === 0 || D === 0;
 
@@ -46,12 +49,12 @@ export function scoreDilemma({ agreeIds, disagreeIds, round, finalRound = 3 }) {
   let majorityIds = [];
   let minorityIds = [];
   if (isMaxSplit) {
-    for (const id of [...agreeIds, ...disagreeIds]) voterPoints[id] = VOTER_SPLIT_POINTS * multiplier;
+    for (const id of [...agreeIds, ...disagreeIds]) voterPoints[id] = boost(VOTER_SPLIT_POINTS, multiplier);
   } else {
     // Not a max split => there is always a strict majority.
     majorityIds = A > D ? agreeIds : disagreeIds;
     minorityIds = A > D ? disagreeIds : agreeIds;
-    for (const id of majorityIds) voterPoints[id] = VOTER_MAJORITY_POINTS * multiplier;
+    for (const id of majorityIds) voterPoints[id] = boost(VOTER_MAJORITY_POINTS, multiplier);
     for (const id of minorityIds) voterPoints[id] = 0;
   }
 
@@ -84,7 +87,7 @@ export function scoreGuesses({ authorId, guesses, multiplier = 1 }) {
   const voters = Object.keys(guesses);
   const correctIds = voters.filter((id) => guesses[id] === authorId);
   const guessPoints = {};
-  for (const id of correctIds) guessPoints[id] = GUESS_POINTS * multiplier;
+  for (const id of correctIds) guessPoints[id] = boost(GUESS_POINTS, multiplier);
   const pokerFace = voters.length > 0 && correctIds.length === 0;
-  return { correctIds, guessPoints, pokerFace, pokerFaceBonus: pokerFace ? POKER_FACE_BONUS * multiplier : 0 };
+  return { correctIds, guessPoints, pokerFace, pokerFaceBonus: pokerFace ? boost(POKER_FACE_BONUS, multiplier) : 0 };
 }

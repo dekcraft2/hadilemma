@@ -75,9 +75,9 @@ function Writing({ state, me, onToast, timer }) {
   return (
     <form onSubmit={submit} className="flex flex-1 flex-col gap-4">
       {timer}
-      <div className="text-sm font-bold text-sun">{state.isFinal ? '🔥 דילמת הגמר: כולם מקבלים אותה, ניקוד כפול' : `סיבוב ${state.round} · הדילמה שלך`}</div>
+      <div className="text-sm font-bold text-sun">{state.isFinal ? '🔥 דילמת הגמר: כולם מקבלים אותה, ניקוד x1.5' : `סיבוב ${state.round} · הדילמה שלך`}</div>
       <Card className="text-xl leading-relaxed"><PromptText text={me.prompt} answer={text.trim() || null} /></Card>
-      <p className="text-sm text-white/55">🎯 המטרה: תנאי שחצי מהחדר יזרום איתו וחצי יחתוך.</p>
+      <p className="text-sm text-white/55">{state.mode === 'tenBut' ? '🚩 כתבו את הפגם. המטרה: שחצי מהחדר יזרמו וחצי יחתכו.' : "🎯 המטרה: קאץ' שחצי מהחדר יזרום איתו וחצי יחתוך."}</p>
       <textarea ref={ref} value={text} maxLength={state.maxAnswer} rows={3}
         placeholder="...ההמשך שלך"
         className="w-full resize-none rounded-2xl border-2 border-white/10 bg-panel px-4 py-3 text-xl outline-none focus:border-agree"
@@ -101,6 +101,7 @@ function Voting({ state, me, onToast, timer }) {
   const [guess, setGuess] = useState(null);
   const [busy, setBusy] = useState(false);
   const d = state.dilemma;
+  const L = state.labels;
   const secret = state.secretAuthor;
   const author = state.voting.authorId ? state.players.find((p) => p.id === state.voting.authorId) : null;
 
@@ -132,9 +133,9 @@ function Voting({ state, me, onToast, timer }) {
         {timer}
         <Center>
           <div className={`flex h-32 w-32 items-center justify-center rounded-full text-6xl animate-pop ${me.vote === 'agree' ? 'neon-ring-agree bg-agree/15' : 'neon-ring-disagree bg-disagree/15'}`}>
-            {me.vote === 'agree' ? '👍' : '✋'}
+            {me.vote === 'agree' ? L.agreeIcon : L.disagreeIcon}
           </div>
-          <Title>{me.vote === 'agree' ? 'הצבעת: זורם' : 'הצבעת: חותך'}</Title>
+          <Title>הצבעת: {me.vote === 'agree' ? L.agreeShort : L.disagreeShort}</Title>
           {g && <p className="text-lg text-white/80">🕵️ הניחוש שלך: {g.avatar} <b>{g.name}</b></p>}
           <p className="text-white/60">ננעל ✓ מחכים לשאר ({state.voting.votedCount}/{state.voting.eligibleCount})</p>
         </Center>
@@ -154,11 +155,11 @@ function Voting({ state, me, onToast, timer }) {
         <div className="grid flex-1 grid-rows-2 gap-4">
           <button className="btn flex flex-col items-center justify-center gap-1 bg-agree text-3xl text-ink shadow-[0_0_40px_rgb(34_228_255/0.45)]"
             disabled={busy} onClick={() => send('agree')}>
-            <span className="text-5xl">👍</span>זורם / מסכים
+            <span className="text-5xl">{L.agreeIcon}</span>{L.agree}
           </button>
           <button className="btn flex flex-col items-center justify-center gap-1 bg-disagree text-3xl text-white shadow-[0_0_40px_rgb(255_43_214/0.45)]"
             disabled={busy} onClick={() => send('disagree')}>
-            <span className="text-5xl">✋</span>אין סיכוי / חותך
+            <span className="text-5xl">{L.disagreeIcon}</span>{L.disagree}
           </button>
         </div>
       </div>
@@ -175,11 +176,11 @@ function Voting({ state, me, onToast, timer }) {
       <div className="grid grid-cols-2 gap-3">
         <button className={`btn flex flex-col items-center gap-1 py-4 text-xl ${choice === 'agree' ? 'bg-agree text-ink neon-ring-agree' : 'bg-agree/15 text-agree'}`}
           onClick={() => { setChoice('agree'); vibrate(20); }}>
-          <span className="text-4xl">👍</span>זורם / מסכים
+          <span className="text-4xl">{L.agreeIcon}</span>{L.agree}
         </button>
         <button className={`btn flex flex-col items-center gap-1 py-4 text-xl ${choice === 'disagree' ? 'bg-disagree text-white neon-ring-disagree' : 'bg-disagree/15 text-disagree'}`}
           onClick={() => { setChoice('disagree'); vibrate(20); }}>
-          <span className="text-4xl">✋</span>אין סיכוי / חותך
+          <span className="text-4xl">{L.disagreeIcon}</span>{L.disagree}
         </button>
       </div>
       <div className="font-display text-sm font-bold text-white/60">2. מי לדעתכם כתב את זה? 🕵️ <span className="font-normal text-white/40">(ניחוש נכון +200)</span></div>
@@ -194,7 +195,7 @@ function Voting({ state, me, onToast, timer }) {
       </div>
       <button className="btn mt-auto bg-gradient-to-l from-agree to-lime py-4 text-2xl text-ink"
         disabled={!choice || !guess || busy} onClick={() => send(choice, guess)}>
-        {!choice ? 'בחרו זורם או חותך' : !guess ? 'בחרו מי כתב' : 'נעילה 🔒'}
+        {!choice ? `בחרו ${L.agreeShort} או ${L.disagreeShort}` : !guess ? 'בחרו מי כתב' : 'נעילה 🔒'}
       </button>
     </div>
   );
@@ -316,7 +317,7 @@ export default function PlayerApp({ state, offset, onToast, onLeave }) {
       body = (
         <Center>
           <div className="text-lg text-white/60">סיבוב {state.round} מתוך {state.totalRounds}</div>
-          <Title className={`text-5xl ${state.isFinal ? 'text-flame' : ''}`}>{state.isFinal ? 'סיבוב הגמר 🔥' : 'מתכוננים...'}</Title>
+          <Title className={`text-5xl ${state.isFinal ? 'text-flame' : ''}`}>{state.isFinal ? 'סיבוב גמר — ניקוד x1.5! 🔥' : 'מתכוננים...'}</Title>
           <p className="text-xl text-white/70">עיניים על המסך 👀</p>
         </Center>
       );

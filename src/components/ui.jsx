@@ -134,11 +134,14 @@ export function TimerBar({ frac, sec }) {
 }
 
 export function Toast({ message, onDone }) {
+  // Keep the latest callback without restarting the timer on every parent re-render.
+  const done = useRef(onDone);
+  done.current = onDone;
   useEffect(() => {
     if (!message) return undefined;
-    const t = setTimeout(onDone, 3200);
+    const t = setTimeout(() => done.current(), 3200);
     return () => clearTimeout(t);
-  }, [message, onDone]);
+  }, [message]);
   if (!message) return null;
   return (
     <div className="fixed inset-x-0 top-4 z-50 flex justify-center px-4">

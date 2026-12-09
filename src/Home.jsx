@@ -5,7 +5,7 @@ const GAMES = [
     key: 'dilemma',
     title: 'הדילמה',
     icon: '⚖️',
-    tagline: 'תשלימו תנאי שיפצל את החדר בדיוק באמצע',
+    tagline: "הצעה מפתה, ואתם כותבים את הקאץ'. מפצלים את החדר 50/50?",
     meta: '3–10 שחקנים · 15 דק׳',
     gradient: 'from-agree/40 via-panel-2 to-disagree/40',
     active: true,
@@ -84,7 +84,7 @@ export default function Home({ onHost, onJoin, onToast }) {
           ))}
         </div>
       </section>
-      <p className="mt-auto text-center text-xs text-white/35">שתו באחריות 🙏 · מצב שתייה אפשר לכבות בלובי</p>
+      <p className="mt-auto text-center text-xs text-white/35">שתו באחריות 🙏 · מצב שתייה אפשר לכבות בלובי · גרסה {__APP_VERSION__}</p>
     </main>
   );
 }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { scoreDilemma, scoreGuesses } from './scoring.js';
-import { PROMPTS, FINAL_PROMPTS } from './prompts.js';
+import { MODES } from './prompts.js';
 
 export const TOTAL_ROUNDS = 3;
 export const MIN_PLAYERS = 3;
@@ -17,14 +17,15 @@ export const DURATIONS = {
   reveal: 20000 * SCALE,
   scores: 10000 * SCALE,
 };
-// The intro tutorial has one ~3s scene per rule; optional scenes follow the lobby settings.
-export const TUTORIAL_SCENE_MS = 3000;
+// Intro tutorial: one slide per rule, slow enough to read out loud.
+// Optional slides follow the lobby toggles: 19s with both off, ~25s with one, 30s with both on.
+export const TUTORIAL_MS = { hello: 4000, write: 5500, vote: 5500, guess: 5500, chaser: 5500, go: 4000 };
 export const tutorialScenes = (settings) => [
   'hello', 'write', 'vote',
   ...(settings.secretAuthor ? ['guess'] : []),
   ...(settings.drinking ? ['chaser'] : []),
   'go',
-];
+].map((key) => ({ key, ms: TUTORIAL_MS[key] }));
 
 export const AVATARS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐵', '🐯', '🐨', '🐧', '🦖', '👽', '🤖', '👻', '🍕', '🌵', '🔥', '🍉'];
 
@@ -74,6 +75,7 @@ export class GameManager {
       lastActive: Date.now(),
       drinking: true,
       secretAuthor: true,
+      mode: 'classic',
       players: [],
       phase: 'lobby',
       round: 0,
@@ -283,6 +285,13 @@ export class GameManager {
       this.broadcast(room);
     }));
 
+    socket.on('host:setMode', hostOnly((room, { mode }) => {
+      if (room.phase !== 'lobby') fail('אפשר להחליף מצב רק לפני שמתחילים');
+      if (!MODES[mode]) fail('מצב לא מוכר');
+      room.mode = mode;
+      this.broadcast(room);
+    }));
+
     socket.on('host:setSecretAuthor', hostOnly((room, { on }) => {
       if (room.phase !== 'lobby') fail('אפשר לשנות את זה רק לפני שמתחילים');
       room.secretAuthor = !!on;
@@ -345,7 +354,7 @@ export class GameManager {
   setPhase(room, phase) {
     clearTimeout(room.timer);
     room.phase = phase;
-    const d = phase === 'tutorial' ? room.tutorial.length * TUTORIAL_SCENE_MS * SCALE : DURATIONS[phase] ?? null;
+    const d = phase === 'tutorial' ? room.tutorial.reduce((a, t) => a + t.ms, 0) * SCALE : DURATIONS[phase] ?? null;
     room.phaseDuration = d;
     room.phaseEndsAt = d ? Date.now() + d : null;
     if (d) room.timer = setTimeout(() => this.advance(room), d);
@@ -411,10 +420,10 @@ export class GameManager {
     room.roundDeltas = {};
     room.skipped = [];
     if (room.round === TOTAL_ROUNDS) {
-      const shared = this.pickPrompt(room, FINAL_PROMPTS);
+      const shared = this.pickPrompt(room, MODES[room.mode].finals);
       for (const p of room.players) room.assignments.set(p.id, shared);
     } else {
-      for (const p of room.players) room.assignments.set(p.id, this.pickPrompt(room, PROMPTS));
+      for (const p of room.players) room.assignments.set(p.id, this.pickPrompt(room, MODES[room.mode].prompts));
     }
     this.setPhase(room, 'writing');
   }
@@ -581,6 +590,9 @@ export class GameManager {
       serverNow: Date.now(),
       drinking: room.drinking,
       secretAuthor: room.secretAuthor,
+      mode: room.mode,
+      modes: Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, { title: m.title, icon: m.icon }])),
+      labels: MODES[room.mode].labels,
       tutorial: room.phase === 'tutorial' ? room.tutorial : undefined,
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,

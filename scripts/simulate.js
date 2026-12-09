@@ -10,6 +10,7 @@ const URL = `http://localhost:${PORT}`;
 const N = Number(process.env.PLAYERS || 5);
 const SECRET = process.env.SECRET !== 'off';
 const DRINKING = process.env.DRINKING !== 'off';
+const MODE = process.env.MODE || 'classic';
 process.on('uncaughtException', (e) => { console.error(e); server?.kill(); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,6 +36,8 @@ assert.ok(created.ok);
 const code = created.code;
 await ack(host, 'host:setSecretAuthor', { on: SECRET });
 await ack(host, 'host:setDrinking', { on: DRINKING });
+assert.ok((await ack(host, 'host:setMode', { mode: MODE })).ok, 'set mode');
+assert.equal((await ack(host, 'host:setMode', { mode: 'nope' })).ok, false);
 
 // Too few players → start must fail
 const bots = [];
@@ -109,7 +112,10 @@ host.on('state', (st) => {
     if (SECRET && r.V) assert.equal(r.pokerFace, r.correctGuesserIds.length === 0);
     if (r.isMaxSplit) assert.equal(r.authorScore, 1000 * r.multiplier);
     if (r.unanimous && !r.isMaxSplit) assert.equal(r.authorScore, 0);
-    if (st.round === 3) assert.equal(r.multiplier, 2);
+    if (st.round === 3) assert.equal(r.multiplier, 1.5);
+    assert.equal(st.mode, MODE);
+    if (MODE === 'tenBut') assert.ok(st.dilemma.prompt.includes('סבבה והכל, אבל'), 'tenBut prompts');
+    else assert.ok(!st.dilemma.prompt.includes('סבבה והכל, אבל'), 'classic prompts');
     console.log(`  reveal r${st.round} #${st.dilemma.index + 1}: ${r.A}/${r.D} → author +${r.authorScore} · guessed ${r.correctGuesserIds.length}${r.pokerFace ? ' · POKER FACE +' + r.pokerFaceBonus : ''} · ${r.drinkMessage ?? '-'}`);
   }
 });
@@ -151,6 +157,7 @@ assert.ok(hostState.awards.length >= 3, 'awards');
 assert.equal(hostState.awards.some((a) => a.key === 'liver'), DRINKING && hostState.awards.some((a) => a.key === 'liver'), 'no liver award without drinking');
 if (!DRINKING) assert.ok(!hostState.awards.some((a) => a.key === 'liver'));
 assert.ok(phases.includes('tutorial@1'), 'tutorial runs before round 1');
+assert.equal(hostState.mode, MODE);
 assert.ok(reconnected, 'reconnect path exercised');
 const finalPhases = phases.filter((p) => p.endsWith('@3') && p.startsWith('voting'));
 assert.equal(finalPhases.length, N, 'everyone answers the final dilemma');
