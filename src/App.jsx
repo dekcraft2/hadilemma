@@ -8,6 +8,8 @@ import PlayerApp from './player/PlayerApp.jsx';
 import JoinScreen from './player/JoinScreen.jsx';
 import SurviveHost from './survive/SurviveHost.jsx';
 import SurvivePlayer from './survive/SurvivePlayer.jsx';
+import HanfatzaHost from './hanfatza/HanfatzaHost.jsx';
+import HanfatzaPlayer from './hanfatza/HanfatzaPlayer.jsx';
 
 // ?join=ABCD (from the QR code or the host's "join as player" button) opens the join flow.
 function readJoinParam() {
@@ -119,11 +121,15 @@ export default function App() {
   } else if (session?.role === 'host') {
     body = state.game === 'survive'
       ? <SurviveHost state={state} offset={offset} onToast={setToast} onLeave={leave} />
-      : <HostApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
+      : state.game === 'hanfatza'
+        ? <HanfatzaHost state={state} offset={offset} onToast={setToast} onLeave={leave} />
+        : <HostApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
   } else if (session?.role === 'player') {
     body = state.game === 'survive'
       ? <SurvivePlayer state={state} offset={offset} onToast={setToast} onLeave={leave} />
-      : <PlayerApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
+      : state.game === 'hanfatza'
+        ? <HanfatzaPlayer state={state} offset={offset} onToast={setToast} onLeave={leave} />
+        : <PlayerApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
   } else if (view === 'join') {
     body = <JoinScreen initialCode={joinCode} onJoin={joinRoom} onBack={() => setView('home')} />;
   } else {
