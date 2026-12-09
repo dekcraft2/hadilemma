@@ -28,7 +28,7 @@ const GAMES = [
   { key: 'whosaid', title: 'מי אמר?', icon: '🕵️', tagline: 'ציטוטים אמיתיים מהחבר\'ה. מי מכם אמר את זה?', meta: '4–10 שחקנים', gradient: 'from-disagree/25 to-panel-2' },
 ];
 
-function YaakovLogo() {
+function BrandLogo() {
   return (
     <div className="flex items-center gap-4">
       <div className="relative flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-sun to-flame text-5xl shadow-[0_0_40px_rgb(255_210_63/0.45)] animate-float">
@@ -37,7 +37,7 @@ function YaakovLogo() {
       </div>
       <div className="text-right">
         <div className="font-display text-[clamp(2.6rem,6vw,4.5rem)] font-black leading-none">
-          <span className="bg-gradient-to-l from-sun via-white to-agree bg-clip-text text-transparent">יעקב בקופסה</span>
+          <span className="bg-gradient-to-l from-sun via-white to-agree bg-clip-text text-transparent">מחוץ לקופסה</span>
         </div>
         <div className="mt-1 text-white/60">משחקי מסיבה בעברית. המסך הגדול מארח, הטלפונים הם השלטים.</div>
       </div>
@@ -48,7 +48,7 @@ function YaakovLogo() {
 export default function Home({ onHost, onJoin, onToast }) {
   const [busy, setBusy] = useState(false);
   const open = async (g) => {
-    if (!g.active) { onToast(`${g.icon} "${g.title}" בקרוב בקופסה! בינתיים יש את הדילמה ואיך יוצאים מזה 😉`); return; }
+    if (!g.active) { onToast(`${g.icon} "${g.title}" בקרוב! בינתיים יש את הדילמה ואיך יוצאים מזה 😉`); return; }
     if (busy) return;
     setBusy(g.key);
     await onHost(g.key);
@@ -57,7 +57,7 @@ export default function Home({ onHost, onJoin, onToast }) {
   return (
     <main className="relative mx-auto flex min-h-dvh max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
       <header className="flex flex-wrap items-center justify-between gap-6 animate-rise">
-        <YaakovLogo />
+        <BrandLogo />
         <button className="btn bg-agree px-6 py-4 text-xl text-ink shadow-[0_0_30px_rgb(34_228_255/0.5)] hover:brightness-110" onClick={onJoin}>
           📱 יש לי קוד, אני נכנס
         </button>

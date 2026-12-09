@@ -90,7 +90,7 @@ const SCENES = {
     visual: () => (
       <div className="flex flex-col items-center gap-3">
         <div className="text-8xl animate-float">📦</div>
-        <div className="text-xl font-bold tracking-widest text-sun/90">יעקב בקופסה מציג</div>
+        <div className="text-xl font-bold tracking-widest text-sun/90">מחוץ לקופסה מציג</div>
         <Logo className="text-[clamp(4rem,10vw,9rem)] animate-pop" />
       </div>
     ),

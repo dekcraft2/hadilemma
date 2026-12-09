@@ -85,7 +85,7 @@ export function SvLobby({ state, onToast, onLeave }) {
   return (
     <main className="mx-auto grid min-h-[calc(100dvh-6rem)] max-w-7xl items-center gap-8 px-6 py-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section className="flex flex-col items-center gap-5 text-center">
-        <div className="text-sm font-bold tracking-widest text-sun/80">📦 יעקב בקופסה מציג</div>
+        <div className="text-sm font-bold tracking-widest text-sun/80">📦 מחוץ לקופסה מציג</div>
         <SvLogo className="whitespace-nowrap text-[clamp(2.6rem,4.6vw,4.6rem)]" />
         <p className="-mt-2 text-lg text-white/60">סיטואציה מטורפת לכל אחד. איך יוצאים ממנה?</p>
         <p className="text-xl text-white/70">כנסו מהטלפון וסרקו, או הקלידו את הקוד:</p>

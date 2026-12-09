@@ -114,7 +114,7 @@ export function HostLobby({ state, onToast, onLeave }) {
   return (
     <main className="mx-auto grid min-h-[calc(100dvh-6rem)] max-w-7xl items-center gap-8 px-6 py-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section className="flex flex-col items-center gap-5 text-center">
-        <div className="text-sm font-bold tracking-widest text-sun/80">📦 יעקב בקופסה מציג</div>
+        <div className="text-sm font-bold tracking-widest text-sun/80">📦 מחוץ לקופסה מציג</div>
         <Logo className="text-[clamp(3.5rem,7vw,6.5rem)]" />
         {state.mode === 'tenBut' && <div className="-mt-3 font-display text-2xl font-black text-disagree animate-pop">💘 סבבה והכל, אבל...</div>}
         <p className="text-xl text-white/70">כנסו מהטלפון וסרקו, או הקלידו את הקוד:</p>

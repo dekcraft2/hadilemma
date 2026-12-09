@@ -1,7 +1,7 @@
 {
   "name": "hadilemma",
   "version": "1.0.0",
-  "description": "הדילמה – משחק מסיבה בעברית: מסך מארח + טלפונים כשלטים",
+  "description": "מחוץ לקופסה – משחקי מסיבה בעברית: מסך מארח + טלפונים כשלטים",
   "scripts": {
     "dev": "concurrently -k -n server,web -c magenta,cyan \"node --watch server/index.js\" \"vite\"",
     "build": "vite build",
