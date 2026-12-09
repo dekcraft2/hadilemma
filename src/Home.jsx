@@ -9,6 +9,18 @@ const GAMES = [
     meta: '3–10 שחקנים · 15 דק׳',
     gradient: 'from-agree/40 via-panel-2 to-disagree/40',
     active: true,
+    badge: 'שחק עכשיו',
+  },
+  {
+    key: 'survive',
+    title: 'איך יוצאים מזה?',
+    icon: '🆘',
+    tagline: 'החדר מחליט מי נתקע באיזו סיטואציה מטורפת. אתם כותבים איך יוצאים ממנה',
+    meta: '3–10 שחקנים · 15–25 דק׳',
+    gradient: 'from-sun/35 via-panel-2 to-flame/40',
+    active: true,
+    badge: 'חדש!',
+    accent: 'sun',
   },
   { key: 'screenshot', title: 'צילום מסך', icon: '📸', tagline: 'מי שלח את ההודעה הזאת בקבוצה?', meta: '3–8 שחקנים', gradient: 'from-sun/25 to-panel-2' },
   { key: 'explode', title: 'הנפצה', icon: '💣', tagline: 'סיפור שכל אחד מנפח עוד קצת, עד שמשהו מתפוצץ', meta: '4–10 שחקנים', gradient: 'from-flame/30 to-panel-2' },
@@ -36,10 +48,10 @@ function YaakovLogo() {
 export default function Home({ onHost, onJoin, onToast }) {
   const [busy, setBusy] = useState(false);
   const open = async (g) => {
-    if (!g.active) { onToast(`${g.icon} "${g.title}" בקרוב בקופסה! בינתיים יש את הדילמה 😉`); return; }
+    if (!g.active) { onToast(`${g.icon} "${g.title}" בקרוב בקופסה! בינתיים יש את הדילמה ואיך יוצאים מזה 😉`); return; }
     if (busy) return;
-    setBusy(true);
-    await onHost();
+    setBusy(g.key);
+    await onHost(g.key);
     setBusy(false);
   };
   return (
@@ -58,10 +70,10 @@ export default function Home({ onHost, onJoin, onToast }) {
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {GAMES.map((g, i) => (
-            <button key={g.key} onClick={() => open(g)} disabled={busy && g.active}
+            <button key={g.key} onClick={() => open(g)} disabled={!!busy && g.active}
               className={`group relative flex flex-col items-start gap-3 overflow-hidden rounded-3xl bg-gradient-to-br ${g.gradient} p-6 text-right transition-transform animate-pop ${
                 g.active
-                  ? 'min-h-64 ring-2 ring-agree/60 shadow-[0_0_50px_rgb(34_228_255/0.25)] hover:-translate-y-1 sm:col-span-2 lg:col-span-1 lg:row-span-2'
+                  ? `min-h-64 ring-2 hover:-translate-y-1 sm:col-span-1 lg:row-span-2 ${g.accent === 'sun' ? 'ring-sun/70 shadow-[0_0_50px_rgb(255_210_63/0.25)]' : 'ring-agree/60 shadow-[0_0_50px_rgb(34_228_255/0.25)]'}`
                   : 'min-h-40 ring-1 ring-white/10 hover:-translate-y-0.5'
               }`}
               style={{ animationDelay: `${150 + i * 80}ms` }}>
@@ -69,15 +81,15 @@ export default function Home({ onHost, onJoin, onToast }) {
                 <span className="absolute left-4 top-4 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-white/80">🔒 בקרוב</span>
               )}
               {g.active && (
-                <span className="absolute left-4 top-4 rounded-full bg-lime px-3 py-1 text-xs font-black text-ink">חדש · שחק עכשיו</span>
+                <span className={`absolute left-4 top-4 rounded-full px-3 py-1 text-xs font-black text-ink ${g.accent === 'sun' ? 'bg-sun' : 'bg-lime'}`}>{g.badge}</span>
               )}
               <span className={`${g.active ? 'text-7xl' : 'text-5xl opacity-80'} transition-transform group-hover:scale-110 group-hover:-rotate-6`}>{g.icon}</span>
-              <span className={`font-display font-black ${g.active ? 'text-5xl neon-text' : 'text-2xl text-white/85'}`}>{g.title}</span>
+              <span className={`font-display font-black ${g.active ? `${g.accent === 'sun' ? 'text-[2.6rem] leading-tight' : 'text-5xl'} neon-text` : 'text-2xl text-white/85'}`}>{g.title}</span>
               <span className={`${g.active ? 'text-lg text-white/85' : 'text-sm text-white/55'}`}>{g.tagline}</span>
               <span className="mt-auto text-sm text-white/45">{g.meta}</span>
               {g.active && (
-                <span className="btn mt-2 rounded-2xl bg-gradient-to-l from-agree to-lime px-6 py-3 text-xl text-ink">
-                  {busy ? 'פותחים חדר...' : '📺 פתח חדר חדש (Host)'}
+                <span className={`btn mt-2 rounded-2xl bg-gradient-to-l px-6 py-3 text-xl text-ink ${g.accent === 'sun' ? 'from-sun to-flame' : 'from-agree to-lime'}`}>
+                  {busy === g.key ? 'פותחים חדר...' : '📺 פתח חדר חדש (Host)'}
                 </span>
               )}
             </button>

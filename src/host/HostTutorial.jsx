@@ -135,7 +135,9 @@ const SCENES = {
 
 export default function HostTutorial({ state, offset, onToast }) {
   const now = useNow(offset, 100);
-  const scenes = state.tutorial?.length ? state.tutorial : [{ key: 'hello', ms: 4500 }, { key: 'go', ms: 4500 }];
+  const raw = Array.isArray(state.tutorial) && state.tutorial.length ? state.tutorial : ['hello', 'go'];
+  // accept both {key, ms} objects and plain keys
+  const scenes = raw.map((t) => (typeof t === 'string' ? { key: t, ms: 7500 } : { key: t.key, ms: t.ms || 7500 }));
   const baseTotal = scenes.reduce((a, t) => a + t.ms, 0);
   const total = state.phaseDuration || baseTotal;
   const scale = total / baseTotal; // the server may run faster in tests
@@ -144,9 +146,10 @@ export default function HostTutorial({ state, offset, onToast }) {
   let start = 0;
   while (idx < scenes.length - 1 && passed >= start + scenes[idx].ms * scale) { start += scenes[idx].ms * scale; idx += 1; }
   const { key, ms } = scenes[idx];
-  const scene = SCENES[key];
+  const scene = SCENES[key] || SCENES.hello; // unknown slide (e.g. version mismatch) never blanks the screen
   const elapsed = (passed - start) / scale;
-  const ctx = { elapsed, mode: state.mode, labels: state.labels };
+  const labels = state.labels || { agreeIcon: '👍', agreeShort: 'זורם', disagreeIcon: '✋', disagreeShort: 'חותך' };
+  const ctx = { elapsed, mode: state.mode, labels };
   const rules = scenes.map((t) => t.key).filter((k) => SCENES[k]?.label);
   const stepNo = rules.indexOf(key) + 1;
 

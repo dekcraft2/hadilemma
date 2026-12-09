@@ -1,8 +1,15 @@
 // All sound effects are synthesized live with the Web Audio API: no audio files.
 
+// Signal chain: voices → master (volume slider) → compressor → make-up gain → speakers.
+// The compressor lets everything run loud for a noisy living room without clipping.
 let ctx = null;
 let master = null;
+let analyser = null;
 let enabled = localStorage.getItem('hadilemma.sound') !== 'off';
+let volume = Math.min(1, Math.max(0, Number(localStorage.getItem('hadilemma.volume') ?? 1)));
+const SFX_BOOST = 2.2; // sound effects, relative to their original levels
+const MUSIC_BOOST = 2.2; // background music, relative to its original levels (sits under the effects)
+const MAKEUP = 1.8; // post-compressor gain
 
 function ac() {
   if (!ctx) {
@@ -10,11 +17,47 @@ function ac() {
     if (!AC) return null;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.55;
-    master.connect(ctx.destination);
+    master.gain.value = volume;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -12;
+    comp.knee.value = 6;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.2;
+    const makeup = ctx.createGain();
+    makeup.gain.value = MAKEUP;
+    // brick-wall-ish limiter as the last stage, so loud moments never clip
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.1;
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    master.connect(comp).connect(makeup).connect(limiter).connect(ctx.destination);
+    limiter.connect(analyser); // level meter tap (used by the automated audio check)
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
+}
+
+/** Peak output level (0..1+) over the last ~40ms. Handy for debugging levels in the console. */
+export function outputPeak() {
+  if (!analyser) return 0;
+  const buf = new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buf);
+  let peak = 0;
+  for (const v of buf) peak = Math.max(peak, Math.abs(v));
+  return peak;
+}
+if (typeof window !== 'undefined') window.__hadilemmaPeak = outputPeak;
+
+export const getVolume = () => volume;
+export function setVolume(v) {
+  volume = Math.min(1, Math.max(0, v));
+  localStorage.setItem('hadilemma.volume', String(volume));
+  if (master) master.gain.setTargetAtTime(volume, ctx.currentTime, 0.03);
 }
 
 // Browsers only allow audio after a user gesture: unlock on the first tap/click/key.
@@ -32,9 +75,10 @@ export function setSoundOn(on) {
   music.set(M.want); // the master toggle also mutes / resumes the music
 }
 
-function tone(freq, { at = 0, dur = 0.15, type = 'sine', vol = 0.25, to = null, attack = 0.005 } = {}) {
+function tone(freq, { at = 0, dur = 0.15, type = 'sine', vol: baseVol = 0.25, to = null, attack = 0.005 } = {}) {
   const c = ac();
   if (!c || !enabled) return;
+  const vol = baseVol * SFX_BOOST;
   const t0 = c.currentTime + at;
   const osc = c.createOscillator();
   const g = c.createGain();
@@ -49,9 +93,10 @@ function tone(freq, { at = 0, dur = 0.15, type = 'sine', vol = 0.25, to = null, 
   osc.stop(t0 + dur + 0.05);
 }
 
-function noise({ at = 0, dur = 0.3, vol = 0.2, from = 400, to = 4000, q = 1.2 } = {}) {
+function noise({ at = 0, dur = 0.3, vol: baseVol = 0.2, from = 400, to = 4000, q = 1.2 } = {}) {
   const c = ac();
   if (!c || !enabled) return;
+  const vol = baseVol * SFX_BOOST;
   const t0 = c.currentTime + at;
   const len = Math.max(1, Math.floor(c.sampleRate * dur));
   const buf = c.createBuffer(1, len, c.sampleRate);
@@ -131,6 +176,22 @@ export const sfx = {
     tone(NOTE(84), { at: 1.2, dur: 1.2, type: 'triangle', vol: 0.16 });
     noise({ at: 1.1, dur: 1.2, vol: 0.1, from: 3000, to: 10000 });
   },
+  // ── "איך יוצאים מזה?" ──
+  /** Wheel-of-fortune clicks that slow down over `seconds`. */
+  spin(seconds = 4.6) {
+    let t = 0;
+    let gap = 0.035;
+    while (t < seconds) {
+      tone(t < seconds * 0.7 ? 1150 : 900, { at: t, dur: 0.03, type: 'square', vol: 0.1 });
+      gap *= 1.075;
+      t += gap;
+    }
+  },
+  /** Comedic "wah-wah" for a dead escape. */
+  dead() {
+    [[67, 0], [66, 0.32], [65, 0.64]].forEach(([n, at]) => tone(NOTE(n), { at, dur: 0.3, type: 'sawtooth', vol: 0.13, to: NOTE(n) * 0.98 }));
+    tone(NOTE(64), { at: 0.96, dur: 1.1, type: 'sawtooth', vol: 0.15, to: NOTE(58) });
+  },
 };
 
 export function vibrate(pattern) {
@@ -168,8 +229,9 @@ function bus() {
 }
 
 // One note at an absolute time on the music bus.
-function note(freq, t, dur, { type = 'triangle', vol = 0.05, attack = 0.01, release = null } = {}) {
+function note(freq, t, dur, { type = 'triangle', vol: baseVol = 0.05, attack = 0.01, release = null } = {}) {
   const c = ctx;
+  const vol = baseVol * MUSIC_BOOST;
   const osc = c.createOscillator();
   const g = c.createGain();
   osc.type = type;
@@ -182,8 +244,9 @@ function note(freq, t, dur, { type = 'triangle', vol = 0.05, attack = 0.01, rele
   osc.stop(t + (release ?? dur) + 0.05);
 }
 
-function hat(t, vol = 0.02, len = 0.04) {
+function hat(t, baseVol = 0.02, len = 0.04) {
   const c = ctx;
+  const vol = baseVol * MUSIC_BOOST;
   const src = c.createBufferSource();
   src.buffer = noiseBuffer(c);
   const f = c.createBiquadFilter();
@@ -197,8 +260,9 @@ function hat(t, vol = 0.02, len = 0.04) {
   src.stop(t + len + 0.02);
 }
 
-function snare(t, vol = 0.07) {
+function snare(t, baseVol = 0.07) {
   const c = ctx;
+  const vol = baseVol * MUSIC_BOOST;
   const src = c.createBufferSource();
   src.buffer = noiseBuffer(c);
   const f = c.createBiquadFilter();
@@ -212,8 +276,9 @@ function snare(t, vol = 0.07) {
   src.stop(t + 0.2);
 }
 
-function kick(t, vol = 0.22) {
+function kick(t, baseVol = 0.22) {
   const c = ctx;
+  const vol = baseVol * MUSIC_BOOST;
   const osc = c.createOscillator();
   const g = c.createGain();
   osc.frequency.setValueAtTime(140, t);
@@ -228,6 +293,26 @@ function kick(t, vol = 0.22) {
 const hz = (n) => 440 * 2 ** ((n - 69) / 12);
 
 const TRACKS = {
+  // Countdown groove for writing escape plans ("איך יוצאים מזה?"): Am – F – C – G, four on the floor
+  upbeat: {
+    bpm: 128,
+    bars: 4,
+    chords: [[57, 60, 64], [53, 57, 60], [60, 64, 67], [55, 59, 62]],
+    lead: [76, 72, 69, 72, 77, 72, 69, 72, 79, 76, 72, 76, 74, 71, 67, 71],
+    play(step, t, sd) {
+      const bar = Math.floor(step / 16) % this.bars;
+      const s = step % 16;
+      const ch = this.chords[bar];
+      if (s % 4 === 0) kick(t, 0.2);
+      if (s === 4 || s === 12) snare(t, 0.05);
+      if (s % 4 === 2) hat(t, 0.024, 0.06);
+      else if (s % 2 === 1) hat(t, 0.01);
+      if (s % 2 === 0) note(hz(ch[0] - 24 + (s % 4 === 2 ? 12 : 0)), t, sd * 1.4, { type: 'triangle', vol: 0.1 });
+      if (s === 2 || s === 7 || s === 10 || s === 15) ch.forEach((n) => note(hz(n), t, sd * 0.9, { type: 'square', vol: 0.011 }));
+      // ticking pluck, like a clock running out
+      if (s % 2 === 0) note(hz(this.lead[(bar * 4 + s / 2) % this.lead.length]), t, sd * 0.8, { type: 'sine', vol: 0.03 });
+    },
+  },
   // Bouncy pop groove: C – G – Am – F
   intro: {
     bpm: 122,
@@ -278,7 +363,9 @@ function schedule() {
   if (!c || !track) return;
   const sd = 60 / track.bpm / 4; // one sixteenth
   if (M.nextTime < c.currentTime) M.nextTime = c.currentTime + 0.05; // tab was asleep: don't burst
-  while (M.nextTime < c.currentTime + 0.2) {
+  // Background tabs only get ~1 timer tick per second, so queue further ahead there.
+  const lookahead = document.hidden ? 1.5 : 0.3;
+  while (M.nextTime < c.currentTime + lookahead) {
     track.play(M.step, M.nextTime, sd);
     M.nextTime += sd;
     M.step = (M.step + 1) % (track.bars * 16);
@@ -294,7 +381,7 @@ function fadeTo(value, seconds) {
   b.gain.linearRampToValueAtTime(value, now + seconds);
 }
 
-const LEVEL = { intro: 0.55, chill: 0.45 };
+const LEVEL = { intro: 0.7, chill: 0.8, upbeat: 0.75 };
 let token = 0; // bumps on every start/stop so stale timeouts do nothing
 
 function startTrack(name) {
@@ -349,3 +436,6 @@ export function setMusicOn(on) {
   localStorage.setItem('hadilemma.music', on ? 'on' : 'off');
   music.set(M.want);
 }
+
+// debug handle for the console / automated audio-level checks
+if (typeof window !== 'undefined') window.__snd = { music, sfx, state: M, ctxState: () => ctx && `${ctx.state} t=${ctx.currentTime.toFixed(2)}` };

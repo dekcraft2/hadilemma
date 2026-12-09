@@ -43,7 +43,8 @@ if (fs.existsSync(path.join(DIST, 'index.html'))) {
   app.use(express.static(DIST, { index: false, maxAge: '1h' }));
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/socket.io')) return next();
-    res.sendFile(path.join(DIST, 'index.html'));
+    // never cache the HTML shell, so every visit loads the newest build
+    res.sendFile(path.join(DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } });
   });
 } else {
   app.get('/', (_req, res) => res.type('text').send('הדילמה: השרת רץ. בפיתוח פתחו את http://localhost:5173 , או הריצו npm run build ואז npm start.'));

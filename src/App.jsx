@@ -6,6 +6,8 @@ import Home from './Home.jsx';
 import HostApp from './host/HostApp.jsx';
 import PlayerApp from './player/PlayerApp.jsx';
 import JoinScreen from './player/JoinScreen.jsx';
+import SurviveHost from './survive/SurviveHost.jsx';
+import SurvivePlayer from './survive/SurvivePlayer.jsx';
 
 // ?join=ABCD (from the QR code or the host's "join as player" button) opens the join flow.
 function readJoinParam() {
@@ -31,11 +33,11 @@ export default function App() {
   const [view, setView] = useState(initialJoin ? 'join' : 'home');
   const [joinCode] = useState(initialJoin || '');
 
-  const reset = useCallback((message) => {
+  const reset = useCallback((message, nextView = 'home') => {
     clearSession();
     setSession(null);
     setState(null);
-    setView('home');
+    setView(nextView);
     if (message) setToast(message);
   }, []);
 
@@ -50,9 +52,25 @@ export default function App() {
     };
     const onConnect = () => { setConnected(true); resume(); };
     const onDisconnect = () => setConnected(false);
-    const onState = (st) => { setOffset(st.serverNow - Date.now()); setState(st); };
+    const onState = (st) => {
+      // A tab left open from before an update runs old code against the new server: reload once.
+      if (st.version && st.version !== __APP_VERSION__) {
+        const key = 'hadilemma.reloadedFor';
+        if (sessionStorage.getItem(key) !== st.version) {
+          sessionStorage.setItem(key, st.version);
+          window.location.reload();
+          return;
+        }
+      }
+      setOffset(st.serverNow - Date.now());
+      setState(st);
+    };
     const onKicked = () => reset('המארח הוציא אותך מהחדר');
-    const onClosed = () => reset('המארח סגר את החדר');
+    // Host ended the game: phones go back to the join screen, ready for the next room code.
+    const onClosed = () => {
+      if (loadSession()?.role === 'host') return; // the host's own "end game" handles its screen
+      reset('המארח סיים את המשחק. אפשר להצטרף לחדר חדש', 'join');
+    };
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('state', onState);
@@ -70,8 +88,8 @@ export default function App() {
 
   const startSession = (s) => { saveSession(s); setSession(s); };
 
-  const createRoom = async () => {
-    const res = await emit('host:create');
+  const createRoom = async (game = 'dilemma') => {
+    const res = await emit('host:create', { game });
     if (!res.ok) return setToast(res.error);
     startSession({ role: 'host', code: res.code, hostToken: res.hostToken });
   };
@@ -99,9 +117,13 @@ export default function App() {
       </div>
     );
   } else if (session?.role === 'host') {
-    body = <HostApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
+    body = state.game === 'survive'
+      ? <SurviveHost state={state} offset={offset} onToast={setToast} onLeave={leave} />
+      : <HostApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
   } else if (session?.role === 'player') {
-    body = <PlayerApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
+    body = state.game === 'survive'
+      ? <SurvivePlayer state={state} offset={offset} onToast={setToast} onLeave={leave} />
+      : <PlayerApp state={state} offset={offset} onToast={setToast} onLeave={leave} />;
   } else if (view === 'join') {
     body = <JoinScreen initialCode={joinCode} onJoin={joinRoom} onBack={() => setView('home')} />;
   } else {

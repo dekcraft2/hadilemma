@@ -8,7 +8,7 @@ import {
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
 
 /** The address phones should use: PUBLIC_URL > the current address > the LAN IP when opened on localhost. */
-function useJoinBase() {
+export function useJoinBase() {
   const [base, setBase] = useState(window.location.origin);
   const [isLocalOnly, setLocalOnly] = useState(LOCAL_HOSTS.includes(window.location.hostname));
   useEffect(() => {
@@ -28,7 +28,7 @@ const Big = ({ children, className = '' }) => (
   <h1 className={`font-display font-black leading-tight text-[clamp(2rem,4.6vw,4.5rem)] ${className}`}>{children}</h1>
 );
 
-function Toggle({ on, onChange, icon, title, desc, color = '#22e4ff' }) {
+export function Toggle({ on, onChange, icon, title, desc, color = '#22e4ff' }) {
   return (
     <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
       className={`glass flex w-full items-center gap-4 rounded-2xl p-4 text-right transition-all ${on ? '' : 'opacity-70'}`}

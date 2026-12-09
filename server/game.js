@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import { scoreDilemma, scoreGuesses } from './scoring.js';
 import { MODES } from './prompts.js';
+import { APP_VERSION } from '../shared/version.js';
+import { SurviveEngine } from './survive.js';
 
 export const TOTAL_ROUNDS = 3;
 export const MIN_PLAYERS = 3;
@@ -52,6 +54,7 @@ export class GameManager {
     this.io = io;
     this.rooms = new Map();
     this.sockets = new Map(); // socket.id -> { code, role: 'host'|'player', playerId? }
+    this.survive = new SurviveEngine(this, AVATARS); // second game: "איך יוצאים מזה?"
     setInterval(() => this.cleanup(), 60 * 1000).unref();
   }
 
@@ -66,10 +69,11 @@ export class GameManager {
     throw new Error('no free room codes');
   }
 
-  createRoom(socket) {
+  createRoom(socket, game) {
     const code = this.newCode();
     const room = {
       code,
+      game: game === 'survive' ? 'survive' : 'dilemma',
       hostToken: crypto.randomUUID(),
       hostSockets: new Set(),
       lastActive: Date.now(),
@@ -94,6 +98,7 @@ export class GameManager {
       skipped: [],
       awards: null,
     };
+    if (room.game === 'survive') this.survive.initRoom(room);
     this.rooms.set(code, room);
     this.attachHost(socket, room);
     return room;
@@ -174,8 +179,8 @@ export class GameManager {
     };
     const fail = (msg) => { throw new Error(msg); };
 
-    socket.on('host:create', safe(() => {
-      const room = this.createRoom(socket);
+    socket.on('host:create', safe(({ game }) => {
+      const room = this.createRoom(socket, game);
       return { ok: true, code: room.code, hostToken: room.hostToken };
     }));
 
@@ -304,6 +309,7 @@ export class GameManager {
     }));
 
     socket.on('host:playAgain', hostOnly((room) => {
+      if (room.game === 'survive') return this.survive.playAgain(room);
       clearTimeout(room.timer);
       // Drop players who left for good, keep everyone else with a clean slate.
       room.players = room.players.filter((p) => p.connected);
@@ -323,6 +329,8 @@ export class GameManager {
       this.rooms.delete(room.code);
     }));
 
+    this.survive.register(socket, { safe, fail, hostOnly });
+
     socket.on('disconnect', () => this.detach(socket));
   }
 
@@ -341,6 +349,7 @@ export class GameManager {
   // ───────────────────────── game flow ─────────────────────────
 
   startGame(room) {
+    if (room.game === 'survive') return this.survive.startGame(room);
     const active = room.players.filter((p) => p.connected);
     if (active.length < MIN_PLAYERS) throw new Error(`צריך לפחות ${MIN_PLAYERS} שחקנים`);
     room.players = active; // anyone who left the lobby is out
@@ -363,6 +372,7 @@ export class GameManager {
 
   advance(room) {
     if (!this.rooms.has(room.code)) return;
+    if (room.game === 'survive') return this.survive.advance(room);
     switch (room.phase) {
       case 'tutorial': return this.setPhase(room, 'roundIntro');
       case 'roundIntro': return this.startWriting(room);
@@ -384,6 +394,7 @@ export class GameManager {
 
   /** Moves on early once everyone who can still act has acted. */
   checkEarlyAdvance(room) {
+    if (room.game === 'survive') return this.survive.checkEarlyAdvance(room);
     if (room.pendingAdvance) return;
     let done = false;
     if (room.phase === 'writing') {
@@ -578,8 +589,10 @@ export class GameManager {
   // ───────────────────────── state sync ─────────────────────────
 
   publicState(room) {
+    if (room.game === 'survive') return this.survive.publicState(room);
     const authorId = room.phase === 'voting' ? room.queue[room.index] : null;
     const state = {
+      version: APP_VERSION,
       code: room.code,
       phase: room.phase,
       round: room.round,
@@ -643,6 +656,7 @@ export class GameManager {
   }
 
   privateState(room, player) {
+    if (room.game === 'survive') return this.survive.privateState(room, player);
     const me = { id: player.id };
     if (room.phase === 'writing') {
       me.prompt = room.assignments.get(player.id)?.text ?? null;

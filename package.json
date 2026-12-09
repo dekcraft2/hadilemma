@@ -6,8 +6,9 @@
     "dev": "concurrently -k -n server,web -c magenta,cyan \"node --watch server/index.js\" \"vite\"",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test server/scoring.test.js",
-    "simulate": "node scripts/simulate.js"
+    "test": "node --test server/scoring.test.js server/survive.test.js",
+    "simulate": "node scripts/simulate.js",
+    "simulate:survive": "node scripts/simulate-survive.js"
   },
   "dependencies": {
     "express": "^5.3.0",
