@@ -6,7 +6,7 @@ import { useRemaining } from '../components/ui.jsx';
 import { ControlBar } from '../host/HostApp.jsx';
 import SurviveIntro from './SurviveIntro.jsx';
 import {
-  SvLobby, SvCycle, SvMatch, SvWheel, SvAssigned, SvWriting, SvPresent, SvRate, SvResult, SvScores, SvGameOver,
+  SvLobby, SvCycle, SvCompose, SvMatch, SvWheel, SvAssigned, SvWriting, SvPresent, SvRate, SvResult, SvScores, SvGameOver,
 } from './HostSvScreens.jsx';
 
 /** Music: peppy intro, chill while voting / rating, an upbeat countdown groove while writing escape plans. */
@@ -15,6 +15,7 @@ function useSvMusic(phase) {
     const track = {
       svIntro: 'intro',
       svCycle: 'intro',
+      svCompose: 'upbeat',
       svMatch: 'chill',
       svRunoff: 'chill',
       svWriting: 'upbeat',
@@ -46,7 +47,8 @@ function useSvSounds(state, offset) {
           else sfx.join();
           break;
         case 'svBonus': sfx.fanfare(); break;
-        case 'svPresent': sfx.drumroll(1.2); break;
+        case 'svPresent': sfx.whoosh(); break;
+        case 'svRate': sfx.join(); break;
         case 'svResult': {
           sfx.drumroll(1.6);
           const r = state.result;
@@ -66,12 +68,13 @@ function useSvSounds(state, offset) {
     }
     if (state.players.length > p.players.length) sfx.join();
     if ((state.writing?.submittedCount ?? 0) > (p.writing?.submittedCount ?? 0)) sfx.submit();
+    if ((state.compose?.submittedCount ?? 0) > (p.compose?.submittedCount ?? 0)) sfx.submit();
     if ((state.match?.votedCount ?? 0) > (p.match?.votedCount ?? 0)) sfx.blip();
     if ((state.rating?.votedCount ?? 0) > (p.rating?.votedCount ?? 0)) sfx.blip();
   }, [state]);
 
   useEffect(() => {
-    if (!['svMatch', 'svRunoff', 'svWriting', 'svRate'].includes(state.phase)) return;
+    if (!['svCompose', 'svMatch', 'svRunoff', 'svWriting', 'svRate'].includes(state.phase)) return;
     if (sec > 0 && sec <= 10 && lastTick.current !== `${state.phaseEndsAt}-${sec}`) {
       lastTick.current = `${state.phaseEndsAt}-${sec}`;
       sfx.tick(sec <= 5);
@@ -83,6 +86,7 @@ const SCREENS = {
   lobby: SvLobby,
   svIntro: SurviveIntro,
   svCycle: SvCycle,
+  svCompose: SvCompose,
   svMatch: SvMatch,
   svRunoff: SvMatch,
   svWheel: SvWheel,

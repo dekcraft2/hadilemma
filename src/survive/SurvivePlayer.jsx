@@ -47,6 +47,52 @@ function Lobby({ state, me, onToast, onLeave }) {
   );
 }
 
+// ── Phase 0 (optional): write a situation ──
+
+function Compose({ state, me, onToast, timer }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  if (me.composed) {
+    return (
+      <Center>
+        <div className="text-6xl animate-pop">✅</div>
+        <Title>הסיטואציה נשלחה!</Title>
+        <SituationCard text={me.composed} className="text-base" />
+        <p className="text-white/60">מחכים לשאר... ({state.compose?.submittedCount}/{state.compose?.total})</p>
+      </Center>
+    );
+  }
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const res = await emit('sv:compose', { text });
+    setBusy(false);
+    if (!res.ok) onToast(res.error);
+    else vibrate(30);
+  };
+  return (
+    <form onSubmit={submit} className="flex flex-1 flex-col gap-4">
+      {timer}
+      <Title>כתבו סיטואציה מטורפת ✍️</Title>
+      <p className="text-white/65">משהו מביך, אבסורדי או ישראלי מדי שיכול לקרות למישהו בחדר. כתבו בגוף שלישי, בלי שם. אחר כך כולם יחליטו למי זה הכי יכול לקרות.</p>
+      <textarea ref={ref} value={text} maxLength={state.maxSituation || 120} rows={4}
+        placeholder={'למשל: נתקע/ת בלי סוללה באמצע שום מקום עם...'}
+        aria-label="הסיטואציה שלך"
+        className="w-full resize-none rounded-2xl border-2 border-white/10 bg-panel px-4 py-3 text-xl outline-none focus:border-lime"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) submit(e); }} />
+      <div className="text-sm text-white/40">{text.length}/{state.maxSituation || 120}</div>
+      <button type="submit" disabled={!text.trim() || busy}
+        className="btn mt-auto bg-gradient-to-l from-lime to-sun py-5 text-2xl text-ink">
+        שליחה 🚀
+      </button>
+    </form>
+  );
+}
+
 // ── Phase 1 ──
 
 function MatchVote({ state, me, onToast, timer }) {
@@ -108,7 +154,7 @@ function Assigned({ state, me }) {
       {mine ? (
         <>
           <div className="text-7xl animate-wiggle">😱</div>
-          <Title className="text-4xl">{a.how === 'bonus' ? 'סיטואציית הבונוס שלך!' : 'זה עליך!'}</Title>
+          <Title className="text-4xl">{a.how === 'bonus' ? 'סיטואציית הבונוס שלך!' : a.how === 'last' ? 'הסיטואציה האחרונה שלך!' : 'זה עליך!'}</Title>
           {a.bonus > 0 && <div className="rounded-2xl bg-sun px-5 py-2 font-display text-3xl font-black text-ink animate-pop">🧵 תפור עליך! <Plus n={a.bonus} /></div>}
         </>
       ) : (
@@ -315,6 +361,7 @@ export default function SurvivePlayer({ state, offset, onToast, onLeave }) {
     case 'lobby': body = <Lobby state={state} me={me} onToast={onToast} onLeave={onLeave} />; break;
     case 'svIntro': body = <Watch icon="📺" title="הקשיבו למסך הראשי" sub="עוד כמה שניות מסבירים איך משחקים 👀" />; break;
     case 'svCycle': body = <Watch icon="😈" title={`סבב ${state.cycle}!`} sub="סיטואציות חדשות בדרך" />; break;
+    case 'svCompose': body = <Compose state={state} me={me} onToast={onToast} timer={timer} />; break;
     case 'svMatch':
     case 'svRunoff': body = <MatchVote state={state} me={me} onToast={onToast} timer={timer} />; break;
     case 'svWheel': body = <Watch icon="🎡" title="גלגל המזל מסתובב!" sub="עיניים על המסך 👀" />; break;

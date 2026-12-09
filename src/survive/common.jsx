@@ -22,6 +22,7 @@ export const HOW_TEXT = {
   runoff: { icon: '⚔️', title: 'הוכרע בסיבוב ההכרעה', sub: 'אחרי תיקו בסיבוב הראשון' },
   wheel: { icon: '🎡', title: 'הגלגל החליט', sub: 'תיקו מושלם, אז המזל הכריע' },
   bonus: { icon: '⭐', title: 'סיטואציית בונוס!', sub: 'נשאר/ה אחרון/ה, אז זה הולך ישר אליו/ה' },
+  last: { icon: '🎯', title: 'הסיטואציה האחרונה', sub: 'נשאר/ה אחרון/ה, אז זה הולך ישר אליו/ה' },
 };
 
 export const WHEEL_REASON = {

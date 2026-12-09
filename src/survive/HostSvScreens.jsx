@@ -129,9 +129,14 @@ export function SvLobby({ state, onToast, onLeave }) {
           })}
         </div>
         <CyclesPicker state={state} onToast={onToast} />
-        <Toggle on={state.drinking} onChange={(on) => call('host:setDrinking', { on })} icon="🥃" color="#ff7a1a"
-          title="מצב שתייה"
-          desc={state.drinking ? "מי שמת בסיטואציה (ממוצע מתחת ל-150 או רוב \"מת\") מרים/ה צ'ייסר" : 'בלי שתייה בכלל. משחקים על נקודות בלבד'} />
+        <div className="grid gap-3 md:grid-cols-2">
+          <Toggle on={!!state.customSituations} onChange={(on) => call('host:setCustomSituations', { on })} icon="✍️" color="#b6ff3b"
+            title="סיטואציות מהשחקנים (כתיבה חופשית)"
+            desc={state.customSituations ? 'לפני כל סבב כל אחד כותב סיטואציה אחת (60 שניות), ועליהן משחקים' : 'כבוי: הסיטואציות מגיעות מהמאגר המובנה'} />
+          <Toggle on={state.drinking} onChange={(on) => call('host:setDrinking', { on })} icon="🥃" color="#ff7a1a"
+            title="מצב שתייה"
+            desc={state.drinking ? "מי שמת בסיטואציה (ממוצע מתחת ל-150 או רוב \"מת\") מרים/ה צ'ייסר" : 'בלי שתייה בכלל. משחקים על נקודות בלבד'} />
+        </div>
         <div className="flex flex-wrap items-center gap-4">
           <button className="btn bg-gradient-to-l from-sun to-flame px-10 py-5 text-3xl text-ink shadow-[0_0_40px_rgb(255_122_26/0.45)] hover:brightness-110"
             disabled={!enough} onClick={() => call('host:start')}>
@@ -162,6 +167,35 @@ export function SvCycle({ state }) {
   );
 }
 
+// ───────────────────────── PHASE 0 (optional): PLAYERS WRITE SITUATIONS ─────────────────────────
+
+export function SvCompose({ state, offset }) {
+  const { sec, frac } = useRemaining(state, offset);
+  const c = state.compose || {};
+  return (
+    <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col items-center justify-center gap-10 px-6 py-6 text-center">
+      <div className="flex items-center gap-8">
+        <TimerRing sec={sec} frac={frac} size={160} />
+        <div className="text-right">
+          <div className="text-xl text-white/50">{cycleLabel(state)}סיטואציות מהשחקנים</div>
+          <Big>כל אחד כותב בטלפון סיטואציה מטורפת ✍️</Big>
+          <div className="text-xl text-white/70">{c.submittedCount ?? 0} מתוך {c.total ?? 0} שלחו · אחר כך מחליטים למי זה יקרה</div>
+        </div>
+      </div>
+      <div className="flex flex-wrap justify-center gap-5">
+        {state.players.map((p) => (
+          <div key={p.id} className="flex w-28 flex-col items-center gap-2">
+            <Avatar player={p} color={colorFor(state.players, p.id)} size={76} dim={!p.connected}
+              badge={p.submitted ? '✅' : p.connected ? '✏️' : '💤'} className={p.submitted ? '' : 'animate-float'} />
+            <div className={`truncate text-lg font-bold ${p.submitted ? 'text-lime' : 'text-white/70'}`}>{p.name}</div>
+          </div>
+        ))}
+      </div>
+      <p className="text-lg text-white/50">מי שלא יספיק יקבל סיטואציה מהמאגר, כך שיש בדיוק סיטואציה לכל אחד.</p>
+    </main>
+  );
+}
+
 // ───────────────────────── PHASE 1: MATCH / RUNOFF ─────────────────────────
 
 export function SvMatch({ state, offset }) {
@@ -181,7 +215,10 @@ export function SvMatch({ state, offset }) {
         </div>
         <TimerRing sec={sec} frac={frac} size={120} />
       </div>
-      <Situation text={m.situation} className="text-[clamp(1.8rem,3.6vw,3.4rem)]" />
+      <div className="relative">
+        <Situation text={m.situation} className="text-[clamp(1.8rem,3.6vw,3.4rem)]" />
+        {m.fromPlayers && <span className="absolute -top-3 left-6 rounded-full bg-lime px-3 py-1 text-sm font-black text-ink">✍️ נכתב על ידי מישהו מכם</span>}
+      </div>
       <div className="text-center text-2xl text-white/75">
         {runoff ? 'תיקו בצמרת! מצביעים שוב בטלפון, רק בין:' : 'מצביעים בטלפון · מותר גם לעצמכם'}
       </div>
@@ -247,12 +284,12 @@ export function SvAssigned({ state }) {
   const a = state.assigned;
   const p = playerById(state, a.playerId);
   const how = HOW_TEXT[a.how] ?? HOW_TEXT.majority;
-  const bonus = a.how === 'bonus';
+  const bonus = a.how === 'bonus' || a.how === 'last';
   const stage = useStages(`${state.cycle}-${state.match.number}`, [500, 1300, 2200]);
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col items-center justify-center gap-6 px-6 py-6 text-center">
       <div className="text-xl text-white/50">{cycleLabel(state)}{bonus ? 'הסיטואציה האחרונה' : `סיטואציה ${state.match.number} מתוך ${state.match.total}`}</div>
-      <div className={`font-display text-[clamp(2.2rem,5vw,4.6rem)] font-black animate-pop ${a.how === 'unanimous' || bonus ? 'text-sun' : 'text-white'}`}>
+      <div className={`font-display text-[clamp(2.2rem,5vw,4.6rem)] font-black animate-pop ${a.how === 'unanimous' || a.how === 'bonus' ? 'text-sun' : 'text-white'}`}>
         {how.icon} {how.title}
       </div>
       <div className={`flex items-center gap-5 transition-all duration-500 ${stage >= 1 ? 'opacity-100' : 'translate-y-4 opacity-0'}`}>
@@ -337,12 +374,19 @@ function EscapeHeader({ state, compact = false }) {
   );
 }
 
-export function SvPresent({ state, onToast }) {
+export function SvPresent({ state, offset, onToast }) {
   const call = useHostCall(onToast);
+  const { sec, frac } = useRemaining(state, offset);
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col items-center justify-center gap-8 px-6 py-6">
       <div className="text-xl text-white/50">{cycleLabel(state)}בריחה {state.escape.index + 1} מתוך {state.escape.total}</div>
       <EscapeHeader state={state} />
+      <div className="flex w-full max-w-xl items-center gap-3 text-lg text-white/60">
+        <span className="whitespace-nowrap">הפתרון נחשף בעוד {sec}</span>
+        <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10">
+          <div className="h-full rounded-full bg-sun" style={{ width: `${frac * 100}%`, transition: 'width 0.25s linear', boxShadow: '0 0 12px #ffd23f' }} />
+        </div>
+      </div>
       <button className="btn bg-gradient-to-l from-sun to-flame px-8 py-4 text-2xl text-ink shadow-[0_0_30px_rgb(255_122_26/0.45)] animate-pulse"
         onClick={() => call('host:next')}>
         👉 איך יוצאים מזה?

@@ -9,25 +9,33 @@ const SCALE = Number(process.env.TIME_SCALE || 1);
 export const SV_MIN_PLAYERS = 3;
 export const SV_MAX_PLAYERS = 10;
 export const SV_MAX_ANSWER = 140;
+export const SV_MAX_SITUATION = 120;
 
 export const SV_DURATIONS = {
   svCycle: 4500 * SCALE, // "סבב 2" banner
+  svCompose: 60000 * SCALE, // optional: every player writes one situation
   svMatch: 25000 * SCALE, // who is most likely to end up in this situation?
   svRunoff: 15000 * SCALE, // "סיבוב הכרעה!" between the tied players
   svWheel: 6000 * SCALE, // "גלגל המזל!": 5s spin + a beat on the winner
   svAssigned: 6000 * SCALE, // who got it (+400 "תפור עליך")
   svBonus: 7000 * SCALE, // the last player gets the bonus situation automatically
   svWriting: 60000 * SCALE, // escape plans
-  svPresent: 3000 * SCALE, // step 1: name + situation (host can click to go on)
+  svPresent: 10000 * SCALE, // step 1: name + situation, time to read it out loud (host can click to go on)
   svRate: 25000 * SCALE, // step 2: the solution + 5-tier vote
   svResult: 13000 * SCALE, // average + who voted what
   svScores: 10000 * SCALE, // standings between cycles
 };
 
-// Intro slides (the host can skip). Chaser slide only when drinking mode is on.
-export const SV_TUTORIAL_MS = { hello: 4500, match: 7500, write: 6500, rate: 7500, chaser: 6000, go: 3500 };
-export const svTutorialScenes = (room) => ['hello', 'match', 'write', 'rate', ...(room.drinking ? ['chaser'] : []), 'go']
-  .map((key) => ({ key, ms: SV_TUTORIAL_MS[key] }));
+// Intro slides (the host can skip): 7.5–8s each so the room can read along.
+// "compose" only with player-written situations, "chaser" only in drinking mode.
+export const SV_TUTORIAL_MS = { hello: 7500, compose: 7500, match: 8000, write: 7500, rate: 7500, chaser: 7500, go: 4500 };
+export const svTutorialScenes = (room) => [
+  'hello',
+  ...(room.customSituations ? ['compose'] : []),
+  'match', 'write', 'rate',
+  ...(room.drinking ? ['chaser'] : []),
+  'go',
+].map((key) => ({ key, ms: SV_TUTORIAL_MS[key] }));
 
 const shuffle = (arr) => {
   const a = [...arr];
@@ -45,7 +53,9 @@ const freshRound = () => ({
   totalCycles: 1,
   pool: [], // players still without a situation in this cycle
   number: 0, // situation number within the cycle
-  situation: null, // { id, text } currently being matched
+  situation: null, // { id, text, by? } currently being matched
+  composed: new Map(), // playerId -> situation text (player-written mode)
+  deck: [], // this cycle's situations in order (player-written mode)
   candidates: [], // who can be voted for right now (the pool, or the tied players in a runoff)
   votes: new Map(), // voterId -> targetId
   mainTally: null,
@@ -71,6 +81,7 @@ export class SurviveEngine {
 
   initRoom(room) {
     room.cycles = null; // null = automatic by player count
+    room.customSituations = false; // "סיטואציות מהשחקנים": every player writes one situation first
     room.svUsed = new Set();
     room.sv = freshRound();
   }
@@ -115,6 +126,24 @@ export class SurviveEngine {
       room.sv.ratings.set(player.id, tier);
       this.m.broadcast(room);
       this.checkEarlyAdvance(room);
+    }));
+
+    socket.on('sv:compose', safe(({ text }) => {
+      const { room, player } = mine();
+      if (!player || room.phase !== 'svCompose') fail('זה לא הזמן לכתוב סיטואציה');
+      if (room.sv.composed.has(player.id)) fail('כבר שלחת');
+      const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, SV_MAX_SITUATION);
+      if (!clean) fail('כתבו משהו קודם');
+      room.sv.composed.set(player.id, clean);
+      this.m.broadcast(room);
+      this.checkEarlyAdvance(room);
+    }));
+
+    socket.on('host:setCustomSituations', hostOnly((room, { on }) => {
+      if (room.game !== 'survive') fail('לא במשחק הזה');
+      if (room.phase !== 'lobby') fail('אפשר לשנות רק לפני שמתחילים');
+      room.customSituations = !!on;
+      this.m.broadcast(room);
     }));
 
     socket.on('host:setCycles', hostOnly((room, { cycles }) => {
@@ -163,7 +192,8 @@ export class SurviveEngine {
     const sv = room.sv;
     switch (room.phase) {
       case 'svIntro': return this.startCycle(room);
-      case 'svCycle': return this.nextSituation(room);
+      case 'svCycle': return this.beginMatching(room);
+      case 'svCompose': return this.buildDeck(room);
       case 'svMatch': return this.resolveMatch(room);
       case 'svRunoff': return this.resolveRunoff(room);
       case 'svWheel': return this.assign(room, sv.wheel.winnerId, 'wheel');
@@ -186,7 +216,9 @@ export class SurviveEngine {
     const sv = room.sv;
     const live = room.players.filter((p) => p.connected);
     let done = false;
-    if (room.phase === 'svMatch' || room.phase === 'svRunoff') {
+    if (room.phase === 'svCompose') {
+      done = sv.composed.size > 0 && live.every((p) => sv.composed.has(p.id));
+    } else if (room.phase === 'svMatch' || room.phase === 'svRunoff') {
       done = sv.votes.size > 0 && live.every((p) => sv.votes.has(p.id));
     } else if (room.phase === 'svWriting') {
       done = sv.answers.size > 0 && live.every((p) => !sv.assignments.has(p.id) || sv.answers.has(p.id));
@@ -225,7 +257,25 @@ export class SurviveEngine {
     sv.index = 0;
     sv.cycleDeltas = {};
     sv.skipped = [];
+    sv.composed = new Map();
+    sv.deck = [];
     if (sv.cycle > 1) return this.setPhase(room, 'svCycle');
+    return this.beginMatching(room);
+  }
+
+  /** Player-written mode starts every cycle with everyone writing one situation (Phase 0). */
+  beginMatching(room) {
+    if (room.customSituations) return this.setPhase(room, 'svCompose');
+    return this.nextSituation(room);
+  }
+
+  /** One situation per player: theirs, or a built-in one for anyone who missed the deadline. */
+  buildDeck(room) {
+    const sv = room.sv;
+    const deck = room.players.map((p, i) => (sv.composed.has(p.id)
+      ? { id: `p${sv.cycle}-${i}`, text: sv.composed.get(p.id), by: p.id }
+      : { ...this.pick(room, SITUATIONS), fallback: true }));
+    sv.deck = shuffle(deck);
     return this.nextSituation(room);
   }
 
@@ -237,12 +287,17 @@ export class SurviveEngine {
     sv.mainTally = null;
     sv.runoffTally = null;
     sv.wheel = null;
+    const custom = room.customSituations && sv.deck.length > 0;
     if (sv.pool.length === 1) {
-      // Last one standing: no vote, the bonus situation is theirs.
+      // Last one standing: no vote. Built-in mode: a bonus situation. Player-written mode: the last one left.
+      if (custom) {
+        sv.situation = sv.deck.shift();
+        return this.assign(room, sv.pool[0], 'last');
+      }
       sv.situation = this.pick(room, BONUS_SITUATIONS);
       return this.assign(room, sv.pool[0], 'bonus');
     }
-    sv.situation = this.pick(room, SITUATIONS);
+    sv.situation = custom ? sv.deck.shift() : this.pick(room, SITUATIONS);
     sv.candidates = [...sv.pool];
     this.setPhase(room, 'svMatch');
   }
@@ -305,13 +360,14 @@ export class SurviveEngine {
     sv.assigned = {
       playerId,
       situation: sv.situation.text,
+      fromPlayers: !!sv.situation.by,
       how,
       bonus,
       mainTally: sv.mainTally,
       runoffTally: sv.runoffTally,
       wheel: sv.wheel,
     };
-    this.setPhase(room, how === 'bonus' ? 'svBonus' : 'svAssigned');
+    this.setPhase(room, how === 'bonus' || how === 'last' ? 'svBonus' : 'svAssigned');
   }
 
   startWriting(room) {
@@ -412,6 +468,8 @@ export class SurviveEngine {
       serverNow: Date.now(),
       drinking: room.drinking,
       cycles: room.cycles,
+      customSituations: room.customSituations,
+      maxSituation: SV_MAX_SITUATION,
       autoCycles: autoCycles(connected),
       cycle: sv.cycle,
       totalCycles: room.phase === 'lobby' ? (room.cycles ?? autoCycles(connected)) : sv.totalCycles,
@@ -428,7 +486,7 @@ export class SurviveEngine {
         avatar: p.avatar,
         score: p.score,
         connected: p.connected,
-        submitted: room.phase === 'svWriting' ? sv.answers.has(p.id) : undefined,
+        submitted: room.phase === 'svWriting' ? sv.answers.has(p.id) : room.phase === 'svCompose' ? sv.composed.has(p.id) : undefined,
       })),
     };
     if (['svMatch', 'svRunoff', 'svWheel', 'svAssigned', 'svBonus'].includes(room.phase)) {
@@ -436,6 +494,7 @@ export class SurviveEngine {
         number: sv.number,
         total: room.players.length,
         situation: sv.situation?.text ?? '',
+        fromPlayers: !!sv.situation?.by,
         candidates: sv.candidates,
         pool: sv.pool,
         assignedIds: sv.order,
@@ -452,6 +511,7 @@ export class SurviveEngine {
       state.assignments = sv.order.map((id) => ({ playerId: id, situation: sv.assignments.get(id)?.situation.text ?? '', how: sv.assignments.get(id)?.how }));
     }
     if (room.phase === 'svWriting') state.writing = { submittedCount: sv.answers.size, total: sv.assignments.size };
+    if (room.phase === 'svCompose') state.compose = { submittedCount: sv.composed.size, total: room.players.length };
     if (['svPresent', 'svRate', 'svResult'].includes(room.phase)) {
       const id = sv.queue[sv.index];
       state.escape = {
@@ -479,6 +539,7 @@ export class SurviveEngine {
   privateState(room, player) {
     const sv = room.sv;
     const me = { id: player.id };
+    if (room.phase === 'svCompose') me.composed = sv.composed.get(player.id) ?? null;
     if (room.phase === 'svMatch' || room.phase === 'svRunoff') me.vote = sv.votes.get(player.id) ?? null;
     if (room.phase === 'svWriting') {
       const a = sv.assignments.get(player.id);

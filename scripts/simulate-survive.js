@@ -2,7 +2,7 @@
 // and plays scripted votes that hit every Phase 1 path (unanimous +400, clear leader, runoff,
 // pure tie → wheel, runoff tie → wheel, nobody voted → wheel, last player gets the bonus situation),
 // then the 5-tier ratings (averages, dead tier + chaser), 1 or 2 cycles, awards and "play again".
-// Usage: npm run simulate:survive   (optional: PLAYERS=5 DRINKING=off CYCLES=auto|1|2)
+// Usage: npm run simulate:survive   (optional: PLAYERS=5 DRINKING=off CYCLES=auto|1|2 CUSTOM=on)
 import { spawn } from 'node:child_process';
 import { io } from 'socket.io-client';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ const URL = `http://localhost:${PORT}`;
 const N = Number(process.env.PLAYERS || 5);
 const DRINKING = process.env.DRINKING !== 'off';
 const CYCLES = process.env.CYCLES || (N >= 5 ? '2' : 'auto');
+const CUSTOM = process.env.CUSTOM === 'on'; // "סיטואציות מהשחקנים"
 process.on('uncaughtException', (e) => { console.error(e); server?.kill(); process.exit(1); });
 process.on('unhandledRejection', (e) => { console.error(e); server?.kill(); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -56,6 +57,8 @@ host.on('state', (st) => {
     if (st.phase === 'svRunoff') s.runoffCandidates = st.match.candidates;
     if (st.phase === 'svAssigned' || st.phase === 'svBonus') {
       if (s.how) return;
+      s.text = st.assigned.situation;
+      s.fromPlayers = st.assigned.fromPlayers;
       s.how = st.assigned.how;
       s.playerId = st.assigned.playerId;
       s.bonus = st.assigned.bonus;
@@ -90,6 +93,8 @@ assert.equal(hostState.cycles, null);
 assert.equal((await ack(host, 'host:setCycles', { cycles: 3 })).ok, false, 'only 1 or 2 cycles');
 if (CYCLES !== 'auto') assert.ok((await ack(host, 'host:setCycles', { cycles: Number(CYCLES) })).ok);
 await ack(host, 'host:setDrinking', { on: DRINKING });
+assert.equal(hostState.customSituations, false, 'player-written situations are off by default');
+if (CUSTOM) assert.ok((await ack(host, 'host:setCustomSituations', { on: true })).ok);
 const totalCycles = CYCLES === 'auto' ? (N >= 5 ? 1 : 2) : Number(CYCLES);
 await sleep(50);
 assert.equal(hostState.totalCycles, totalCycles);
@@ -130,6 +135,9 @@ const RATE = [
   (r) => (r === 0 ? null : 'out'), // one abstains
 ];
 
+const composedTexts = new Map(); // cycle -> [texts]
+let sawCompose = 0;
+host.on('state', (st) => { if (st.phase === 'svCompose' && st.compose) sawCompose = Math.max(sawCompose, st.cycle); });
 const acted = new Set();
 let chaserPhones = 0;
 let errors = 0;
@@ -139,7 +147,15 @@ for (const bot of bots) {
     if (acted.has(`${bot.id}:${key}`)) return;
     acted.add(`${bot.id}:${key}`);
     await sleep(5 + Math.random() * 30);
-    if (st.phase === 'svMatch') {
+    if (st.phase === 'svCompose') {
+      if (bot.i === N - 1) return; // misses the deadline → a built-in situation fills the slot
+      const text = `סיטואציה של ${bot.name} בסבב ${st.cycle}: נתקע/ת בלי סוללה עם הדוד מהחתונה`;
+      const r = await ack(bot.s, 'sv:compose', { text });
+      assert.ok(r.ok, r.error);
+      assert.equal((await ack(bot.s, 'sv:compose', { text })).ok, false, 'one situation each');
+      if (!composedTexts.has(st.cycle)) composedTexts.set(st.cycle, []);
+      composedTexts.get(st.cycle).push(text);
+    } else if (st.phase === 'svMatch') {
       const plan = planFor(st);
       const target = matchVote(plan, bot.i, st.match.candidates);
       if (bot.i === 0) {
@@ -196,6 +212,10 @@ const watchResume = setInterval(async () => {
 }, 20);
 
 assert.ok((await ack(host, 'host:start')).ok);
+await sleep(30);
+assert.equal(hostState.phase, 'svIntro');
+assert.equal(hostState.tutorial.some((t) => t.key === 'compose'), CUSTOM, 'compose slide only in player-written mode');
+assert.ok(hostState.tutorial.filter((t) => t.key !== 'go').every((t) => t.ms >= 7500 && t.ms <= 8000), 'slides are 7.5–8s');
 const t0 = Date.now();
 while (hostState.phase !== 'gameover') {
   if (Date.now() - t0 > 240000) throw new Error(`stuck in ${hostState.phase}\n${log.join('\n')}`);
@@ -206,6 +226,7 @@ await sleep(100);
 
 // ── checks ──
 const st = hostState;
+assert.equal(sawCompose, CUSTOM ? totalCycles : 0, 'Phase 0 runs before each cycle only in player-written mode');
 assert.equal(errors, 0, 'no rejected bot actions');
 const byCycle = (c) => [...situations.entries()].filter(([k]) => k.startsWith(`${c}#`)).map(([, v]) => v);
 for (let c = 1; c <= totalCycles; c++) {
@@ -213,8 +234,17 @@ for (let c = 1; c <= totalCycles; c++) {
   assert.equal(sits.length, N, `cycle ${c}: one situation per player`);
   assert.equal(new Set(sits.map((s) => s.playerId)).size, N, `cycle ${c}: everyone got exactly one`);
   const last = sits.at(-1);
-  assert.equal(last.how, 'bonus');
+  assert.equal(last.how, CUSTOM ? 'last' : 'bonus');
   assert.deepEqual(last.phases, ['svBonus'], 'last player: no vote, straight to the bonus');
+  if (CUSTOM) {
+    const written = composedTexts.get(c) || [];
+    assert.equal(written.length, N - 1);
+    const fromPlayers = sits.filter((x) => x.fromPlayers).map((x) => x.text).sort();
+    assert.deepEqual(fromPlayers, [...written].sort(), `cycle ${c}: every written situation is used once`);
+    assert.equal(sits.filter((x) => !x.fromPlayers).length, 1, `cycle ${c}: one built-in fallback for the player who missed it`);
+  } else {
+    assert.ok(sits.every((x) => !x.fromPlayers));
+  }
 }
 const s11 = situations.get('1#1');
 assert.equal(s11.how, 'unanimous');
@@ -279,7 +309,7 @@ assert.ok((await ack(host, 'host:close')).ok);
 await closed;
 
 const sorted = [...st.players].sort((a, b) => b.score - a.score);
-console.log(`✔ "איך יוצאים מזה?" ${N} players, ${totalCycles} cycle(s), drinking ${DRINKING ? 'on' : 'off'}`);
+console.log(`✔ "איך יוצאים מזה?" ${N} players, ${totalCycles} cycle(s), drinking ${DRINKING ? 'on' : 'off'}, situations ${CUSTOM ? 'from players' : 'built-in'}`);
 for (const [k, v] of situations) console.log(`   ${k}: ${v.phases.join(' → ')} = ${v.how}${v.bonus ? ' +400' : ''}${v.reason ? ` (${v.reason})` : ''}`);
 console.log(`   ratings: ${results.map((r) => `${r.score}${r.dead ? '💀' : ''}`).join(', ')}`);
 console.log(`   final: ${sorted.map((p) => `${p.name} ${p.score}`).join(' · ')}`);

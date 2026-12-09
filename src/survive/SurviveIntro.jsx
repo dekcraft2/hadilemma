@@ -59,10 +59,28 @@ function RateVisual({ tiers }) {
   );
 }
 
+function ComposeVisual({ elapsed }) {
+  const text = 'נתקע/ת בלי סוללה באמצע שום מקום עם הדוד מהחתונה';
+  const n = Math.max(0, Math.floor((elapsed - 800) / 70));
+  return (
+    <div className="glass w-[min(34rem,90vw)] rounded-[2rem] p-5 text-right text-2xl shadow-[0_0_50px_rgb(182_255_59/0.25)]">
+      <div className="mb-3 flex justify-center"><span className="h-1.5 w-16 rounded-full bg-white/20" /></div>
+      <div className="mb-2 text-base text-white/60">✍️ 60 שניות · הסיטואציה שלך</div>
+      <span className="rounded bg-lime/20 px-1 font-bold text-white">{text.slice(0, n)}</span>
+      <span className="animate-blink text-lime">|</span>
+    </div>
+  );
+}
+
 const SCENES = {
   hello: {
     visual: () => <div className="text-[9rem] leading-none animate-wiggle">🆘</div>,
     text: () => <><SvLogo className="text-[clamp(3rem,7vw,6rem)]" /><div className="mt-4 text-[clamp(1.4rem,2.6vw,2.4rem)] text-white/80">כל אחד נתקע בסיטואציה. השאלה איך יוצאים ממנה.</div></>,
+  },
+  compose: {
+    label: 'כותבים סיטואציות',
+    visual: (c) => <ComposeVisual {...c} />,
+    text: () => <>קודם כל, כל אחד כותב בטלפון סיטואציה מטורפת אחת (60 שניות). עליהן נשחק.</>,
   },
   match: {
     label: 'מי נתקע?',
@@ -140,7 +158,9 @@ export default function SurviveIntro({ state, offset, onToast }) {
           </span>
         ))}
       </div>
-      <button className="btn absolute left-6 top-6 bg-white/10 px-5 py-2.5 text-lg hover:bg-white/20" onClick={skip}>דלג ⏭</button>
+      <button className="btn absolute left-6 top-6 bg-sun px-7 py-3.5 text-2xl text-ink shadow-[0_0_30px_rgb(255_210_63/0.45)] hover:brightness-110" onClick={skip}>
+        דלג על ההסבר ⏭
+      </button>
     </main>
   );
 }
