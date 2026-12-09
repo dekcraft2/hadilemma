@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { emit } from '../socket.js';
 import { sfx, isSoundOn, setSoundOn } from '../sound.js';
 import { useRemaining } from '../components/ui.jsx';
+import HostTutorial from './HostTutorial.jsx';
 import { HostLobby, HostRoundIntro, HostWriting, HostVoting, HostReveal, HostScores, HostGameOver } from './HostScreens.jsx';
 
 /** Plays party cues on the host screen based on what changed in the state. */
@@ -15,7 +16,7 @@ function useHostSounds(state, offset) {
     prev.current = state;
     if (!p) return;
     if (state.phase !== p.phase || state.dilemma?.index !== p.dilemma?.index) {
-      if (state.phase === 'roundIntro') sfx.start();
+      if (state.phase === 'roundIntro' || state.phase === 'tutorial') sfx.start();
       else if (state.phase === 'reveal') {
         sfx.drumroll(1.5);
         const o = state.result?.outcome;
@@ -24,6 +25,7 @@ function useHostSounds(state, offset) {
           else if (o === 'fail') sfx.fail();
           else sfx.minority();
           if (state.drinking && state.result?.drinkerIds?.length) setTimeout(() => sfx.drink(), 700);
+          if (state.result?.pokerFace) setTimeout(() => sfx.join(), 1700);
         }, 2300);
       } else if (state.phase === 'gameover') sfx.fanfare();
       else sfx.whoosh();
@@ -90,6 +92,7 @@ export default function HostApp({ state, offset, onToast, onLeave }) {
   const props = { state, offset, onToast, onLeave };
   const screens = {
     lobby: HostLobby,
+    tutorial: HostTutorial,
     roundIntro: HostRoundIntro,
     writing: HostWriting,
     voting: HostVoting,

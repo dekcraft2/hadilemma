@@ -28,9 +28,39 @@ const Big = ({ children, className = '' }) => (
   <h1 className={`font-display font-black leading-tight text-[clamp(2rem,4.6vw,4.5rem)] ${className}`}>{children}</h1>
 );
 
-const DrinkingNote = ({ state }) => (state.drinking
-  ? <span className="rounded-full bg-flame/15 px-3 py-1 text-flame">🍺 מצב שתייה פועל</span>
-  : <span className="rounded-full bg-white/10 px-3 py-1 text-white/60">מצב שתייה כבוי</span>);
+function Toggle({ on, onChange, icon, title, desc, color = '#22e4ff' }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
+      className={`glass flex w-full items-center gap-4 rounded-2xl p-4 text-right transition-all ${on ? '' : 'opacity-70'}`}
+      style={on ? { boxShadow: `0 0 0 2px ${color}, 0 0 24px ${color}40` } : undefined}>
+      <span className="text-4xl">{icon}</span>
+      <span className="flex-1">
+        <span className="block font-display text-xl font-black">{title}</span>
+        <span className="block text-sm leading-snug text-white/60">{desc}</span>
+      </span>
+      <span className="relative h-9 w-16 shrink-0 rounded-full transition-colors" style={{ background: on ? color : 'rgb(255 255 255 / 0.15)' }}>
+        <span className={`absolute top-1 h-7 w-7 rounded-full bg-white shadow transition-all ${on ? 'left-1' : 'left-8'}`} />
+      </span>
+    </button>
+  );
+}
+
+function LobbySettings({ state, onToast }) {
+  const set = async (ev, on) => {
+    const res = await emit(ev, { on });
+    if (!res.ok) onToast(res.error);
+  };
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <Toggle on={state.secretAuthor} onChange={(on) => set('host:setSecretAuthor', on)} icon="🕵️" color="#22e4ff"
+        title="כותב סודי + ניחוש"
+        desc={state.secretAuthor ? 'הכותב חסוי, וכולם מנחשים מי כתב. ניחוש נכון +200, ואם אף אחד לא מזהה, לכותב +250 פוקר פייס' : 'שם הכותב מופיע על הדילמה, בלי ניחושים'} />
+      <Toggle on={state.drinking} onChange={(on) => set('host:setDrinking', on)} icon="🥃" color="#ff7a1a"
+        title="מצב שתייה"
+        desc={state.drinking ? "רק על פיצול 50/50 מושלם: כולם מרימים צ'ייסר חוץ מהכותב" : 'בלי שתייה בכלל. משחקים על נקודות בלבד'} />
+    </div>
+  );
+}
 
 // ───────────────────────── LOBBY ─────────────────────────
 
@@ -53,6 +83,7 @@ export function HostLobby({ state, onToast, onLeave }) {
   return (
     <main className="mx-auto grid min-h-[calc(100dvh-6rem)] max-w-7xl items-center gap-8 px-6 py-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <section className="flex flex-col items-center gap-5 text-center">
+        <div className="text-sm font-bold tracking-widest text-sun/80">📦 יעקב בקופסה מציג</div>
         <Logo className="text-[clamp(3.5rem,7vw,6.5rem)]" />
         <p className="text-xl text-white/70">כנסו מהטלפון וסרקו, או הקלידו את הקוד:</p>
         <div className="glass flex w-full max-w-md flex-col items-center gap-4 rounded-3xl p-6 shadow-[0_0_60px_rgb(255_43_214/0.2)]">
@@ -76,7 +107,6 @@ export function HostLobby({ state, onToast, onLeave }) {
       <section className="flex flex-col gap-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <Big>מי בפנים? <span className="text-agree">{connected}</span><span className="text-white/40">/{state.maxPlayers}</span></Big>
-          <DrinkingNote state={state} />
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           {slots.map((_, i) => {
@@ -100,6 +130,7 @@ export function HostLobby({ state, onToast, onLeave }) {
             );
           })}
         </div>
+        <LobbySettings state={state} onToast={onToast} />
         <div className="flex flex-wrap items-center gap-4">
           <button className="btn bg-gradient-to-l from-agree to-lime px-10 py-5 text-3xl text-ink shadow-[0_0_40px_rgb(182_255_59/0.4)] hover:brightness-110"
             disabled={!enough} onClick={start}>
@@ -110,11 +141,6 @@ export function HostLobby({ state, onToast, onLeave }) {
           </div>
           <button className="btn mr-auto px-3 py-2 text-sm text-white/40 hover:text-white/80" onClick={onLeave}>סגור חדר</button>
         </div>
-        <ol className="grid gap-2 text-white/70 sm:grid-cols-3">
-          <li className="glass rounded-xl p-3">✍️ כל אחד משלים דילמה בטלפון עם תנאי משלו</li>
-          <li className="glass rounded-xl p-3">🗳️ כולם חוץ מהכותב מצביעים: זורם או חותך</li>
-          <li className="glass rounded-xl p-3">🎯 ככל שהחדר מתפצל יותר באמצע, הכותב מרוויח יותר</li>
-        </ol>
       </section>
     </main>
   );
@@ -130,8 +156,7 @@ export function HostRoundIntro({ state }) {
         <>
           <Big className="text-[clamp(3rem,9vw,8rem)] text-flame animate-pop">סיבוב הגמר 🔥</Big>
           <p className="max-w-3xl text-[clamp(1.3rem,2.6vw,2.2rem)] text-white/80">
-            כולם מקבלים את אותה דילמה. ניקוד כפול על הכול
-            {state.drinking ? ", ומי שמפסיד לוקח גם צ'ייסר 🥃" : '.'}
+            כולם מקבלים את אותה דילמה, וכל הניקוד כפול.
           </p>
         </>
       ) : (
@@ -194,22 +219,33 @@ export function HostVoting({ state, offset }) {
   const { sec, frac } = useRemaining(state, offset);
   const d = state.dilemma;
   const v = state.voting;
+  const author = v.authorId ? state.players.find((p) => p.id === v.authorId) : null;
   return (
     <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col justify-center gap-8 px-6">
       <div className="flex items-center justify-between gap-6">
         <div>
           <div className="text-xl text-white/50">דילמה {d.index + 1} מתוך {d.total}{state.isFinal ? ' · ניקוד כפול' : ''}</div>
-          <div className="font-display text-3xl font-black">זורמים או חותכים? 📱</div>
+          <div className="font-display text-3xl font-black">{state.secretAuthor ? 'זורמים או חותכים? ומי כתב? 📱' : 'זורמים או חותכים? 📱'}</div>
         </div>
         <TimerRing sec={sec} frac={frac} size={120} />
       </div>
       <div className="glass rounded-[2rem] p-8 text-[clamp(1.6rem,3.3vw,3.2rem)] font-medium shadow-[0_0_80px_rgb(124_58_237/0.25)] md:p-12">
+        {author && (
+          <div className="mb-4 flex items-center gap-3 text-xl">
+            <Avatar player={author} color={colorFor(state.players, author.id)} size={48} />
+            <span className="text-white/60">נכתב על ידי</span>
+            <span className="font-display text-2xl font-black">{author.name}</span>
+          </div>
+        )}
         <PromptText text={d.prompt} answer={d.answer} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-6">
-        <div className="flex items-center gap-3 text-2xl text-white/70">
-          <span className="text-4xl">🤫</span> מי כתב את זה? נגלה עוד רגע
-        </div>
+        {state.secretAuthor ? (
+          <div className="flex items-center gap-3 text-2xl text-white/75">
+            <span className="text-4xl animate-wiggle">🃏</span>
+            <span>שמור על פוקר פייס — שלא יזהו שזה אתה!</span>
+          </div>
+        ) : <div />}
         <div className="flex items-center gap-4">
           <div className="flex gap-2">
             {Array.from({ length: v.eligibleCount }).map((_, i) => (
@@ -266,7 +302,7 @@ export function HostReveal({ state }) {
   const tone = { perfect: 'text-lime', fail: 'text-disagree', minority: 'text-sun', novotes: 'text-white/70' }[r.outcome];
 
   return (
-    <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col justify-center gap-6 px-6 py-6">
+    <main className="mx-auto flex min-h-[calc(100dvh-6rem)] max-w-6xl flex-col justify-center gap-4 px-6 py-4">
       <div className="glass rounded-3xl p-6 text-[clamp(1.2rem,2.2vw,2rem)]">
         <PromptText text={d.prompt} answer={d.answer} />
       </div>
@@ -290,18 +326,38 @@ export function HostReveal({ state }) {
 
       <div className={`text-center transition-all duration-500 ${stage >= 3 ? 'opacity-100' : 'opacity-0'}`}>
         {stage >= 3 && (
-          <div className={`font-display text-[clamp(2rem,4.4vw,4.2rem)] font-black leading-tight animate-pop ${tone} ${r.outcome === 'fail' ? 'animate-shake' : ''}`}>
-            {state.drinking ? `${r.outcome === 'novotes' ? '' : '🍺 '}${r.drinkMessage}` : r.headline}
+          <div className={`font-display text-[clamp(1.7rem,3.2vw,3.1rem)] font-black leading-tight animate-pop ${tone} ${r.outcome === 'fail' ? 'animate-shake' : ''}`}>
+            {state.drinking && r.drinkMessage ? `🥃 ${r.drinkMessage}` : r.headline}
           </div>
         )}
         {stage >= 4 && r.outcome !== 'novotes' && (
-          <div className="mt-2 text-xl text-white/60 animate-rise">
+          <div className="mt-1 text-xl text-white/60 animate-rise">
             {r.isMaxSplit
               ? `כל מי שהצביע מקבל ${fmt(150 * r.multiplier)}`
               : `מי שהיה עם הרוב מקבל ${fmt(250 * r.multiplier)}`}
           </div>
         )}
       </div>
+
+      {r.secretAuthor && r.V > 0 && stage >= 4 && (
+        <div className="glass flex flex-wrap items-center justify-center gap-4 rounded-2xl px-5 py-3 animate-rise">
+          {r.pokerFace ? (
+            <span className="font-display text-2xl font-black text-sun">🃏 פוקר פייס! אף אחד לא זיהה את {author?.name}. <Plus n={r.pokerFaceBonus} /> בונוס</span>
+          ) : (
+            <>
+              <span className="font-display text-2xl font-black text-agree">🕵️ ניחשו נכון (<Plus n={200 * r.multiplier} />):</span>
+              {r.correctGuesserIds.map((id) => {
+                const p = state.players.find((x) => x.id === id);
+                return (
+                  <span key={id} className="flex items-center gap-2 text-xl font-bold">
+                    <Avatar player={p} color={colorFor(state.players, id)} size={36} />{p?.name}
+                  </span>
+                );
+              })}
+            </>
+          )}
+        </div>
+      )}
     </main>
   );
 }

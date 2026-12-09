@@ -83,3 +83,18 @@ test('prompt bank: 45 unique prompts, each with exactly one blank', () => {
   assert.equal(new Set(all.map((p) => p.id)).size, all.length);
   for (const p of all) assert.equal(p.text.split(BLANK).length, 2, p.id);
 });
+
+import { scoreGuesses } from './scoring.js';
+
+test('guessing: +200 per correct guess, poker-face bonus only when nobody is right', () => {
+  const r = scoreGuesses({ authorId: 'x', guesses: { a: 'x', b: 'y', c: 'x' } });
+  assert.deepEqual(r.correctIds, ['a', 'c']);
+  assert.deepEqual(r.guessPoints, { a: 200, c: 200 });
+  assert.equal(r.pokerFace, false);
+  assert.equal(r.pokerFaceBonus, 0);
+  const p = scoreGuesses({ authorId: 'x', guesses: { a: 'y', b: 'z' } });
+  assert.equal(p.pokerFace, true);
+  assert.equal(p.pokerFaceBonus, 250);
+  assert.equal(scoreGuesses({ authorId: 'x', guesses: {} }).pokerFace, false, 'no voters → no bonus');
+  assert.equal(scoreGuesses({ authorId: 'x', guesses: { a: 'x' }, multiplier: 2 }).guessPoints.a, 400);
+});

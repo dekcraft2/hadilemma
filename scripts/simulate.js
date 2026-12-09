@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 const PORT = 3999;
 const URL = `http://localhost:${PORT}`;
 const N = Number(process.env.PLAYERS || 5);
+const SECRET = process.env.SECRET !== 'off';
+const DRINKING = process.env.DRINKING !== 'off';
 process.on('uncaughtException', (e) => { console.error(e); server?.kill(); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -31,6 +33,8 @@ host.on('state', (st) => {
 const created = await ack(host, 'host:create');
 assert.ok(created.ok);
 const code = created.code;
+await ack(host, 'host:setSecretAuthor', { on: SECRET });
+await ack(host, 'host:setDrinking', { on: DRINKING });
 
 // Too few players → start must fail
 const bots = [];
@@ -68,7 +72,8 @@ let reconnected = false;
 for (const bot of bots) {
   bot.s.on('state', async (st) => {
     const key = `${bot.id}:${st.phase}:${st.round}:${st.dilemma?.index ?? ''}`;
-    if (st.phase === 'voting' && st.voting && JSON.stringify(st).includes('"authorId"')) leaks += 1;
+    if (SECRET && st.phase === 'voting' && st.voting && JSON.stringify(st).includes('"authorId"')) leaks += 1;
+    if (!SECRET && st.phase === 'voting' && !st.voting.authorId) leaks += 1000; // author must be shown
     if (acted.has(key)) return;
     if (st.phase === 'writing' && st.me.prompt && !st.me.submitted) {
       acted.add(key);
@@ -79,7 +84,10 @@ for (const bot of bots) {
     if (st.phase === 'voting' && !st.me.isAuthor && !st.me.vote) {
       acted.add(key);
       const choice = (bots.indexOf(bot) + st.dilemma.index + st.round) % 2 ? 'agree' : 'disagree';
-      await ack(bot.s, 'player:vote', { choice });
+      const others = st.players.filter((p) => p.id !== bot.id);
+      const guess = SECRET ? others[(bots.indexOf(bot) + st.round) % others.length].id : undefined;
+      if (SECRET) assert.equal((await ack(bot.s, 'player:vote', { choice })).ok, false, 'guess required');
+      await ack(bot.s, 'player:vote', { choice, guess });
     }
   });
 }
@@ -93,11 +101,16 @@ host.on('state', (st) => {
     const r = st.result;
     assert.equal(r.A + r.D, r.V);
     const voterSum = Object.values(r.voterPoints).reduce((a, b) => a + b, 0);
-    expectedTotal += r.authorScore + voterSum;
+    const guessSum = Object.values(r.guessPoints).reduce((a, b) => a + b, 0);
+    expectedTotal += r.authorScore + voterSum + guessSum + r.pokerFaceBonus;
+    if (!r.isMaxSplit) assert.equal(r.drinkerIds.length, 0, 'chasers only on a perfect split');
+    if (r.isMaxSplit) assert.equal(r.drinkerIds.length, st.players.length - 1);
+    if (!SECRET) assert.equal(guessSum + r.pokerFaceBonus, 0);
+    if (SECRET && r.V) assert.equal(r.pokerFace, r.correctGuesserIds.length === 0);
     if (r.isMaxSplit) assert.equal(r.authorScore, 1000 * r.multiplier);
     if (r.unanimous && !r.isMaxSplit) assert.equal(r.authorScore, 0);
     if (st.round === 3) assert.equal(r.multiplier, 2);
-    console.log(`  reveal r${st.round} #${st.dilemma.index + 1}: ${r.A}/${r.D} → author +${r.authorScore} · ${r.drinkMessage}`);
+    console.log(`  reveal r${st.round} #${st.dilemma.index + 1}: ${r.A}/${r.D} → author +${r.authorScore} · guessed ${r.correctGuesserIds.length}${r.pokerFace ? ' · POKER FACE +' + r.pokerFaceBonus : ''} · ${r.drinkMessage ?? '-'}`);
   }
 });
 
@@ -114,7 +127,7 @@ host.on('state', async (st) => {
     console.log('  🔄 bot3 refreshed and resumed in phase', old.state?.phase);
     old.s = s;
     s.on('state', async (x) => {
-      if (x.phase === 'voting' && !x.me.isAuthor && !x.me.vote) await ack(s, 'player:vote', { choice: 'agree' });
+      if (x.phase === 'voting' && !x.me.isAuthor && !x.me.vote) await ack(s, 'player:vote', { choice: 'agree', guess: x.players.find((p) => p.id !== old.id).id });
       if (x.phase === 'writing' && x.me.prompt && !x.me.submitted) await ack(s, 'player:submit', { text: 'אחרי ריענון' });
     });
   }
@@ -128,13 +141,16 @@ assert.ok((await ack(host2, 'host:resume', { code, hostToken: created.hostToken 
 assert.equal((await ack(host2, 'host:resume', { code, hostToken: 'wrong' })).ok, false, 'bad token rejected');
 
 const t0 = Date.now();
-while (hostState.phase !== 'gameover' && Date.now() - t0 < 60000) await sleep(50);
+while (hostState.phase !== 'gameover' && Date.now() - t0 < 240000) await sleep(50);
 assert.equal(hostState.phase, 'gameover', `game did not finish: ${phases.join(' → ')}`);
 
 const total = hostState.players.reduce((a, p) => a + p.score, 0);
 assert.equal(total, expectedTotal, 'scores add up');
 assert.equal(leaks, 0, 'author must stay hidden during voting');
 assert.ok(hostState.awards.length >= 3, 'awards');
+assert.equal(hostState.awards.some((a) => a.key === 'liver'), DRINKING && hostState.awards.some((a) => a.key === 'liver'), 'no liver award without drinking');
+if (!DRINKING) assert.ok(!hostState.awards.some((a) => a.key === 'liver'));
+assert.ok(phases.includes('tutorial@1'), 'tutorial runs before round 1');
 assert.ok(reconnected, 'reconnect path exercised');
 const finalPhases = phases.filter((p) => p.endsWith('@3') && p.startsWith('voting'));
 assert.equal(finalPhases.length, N, 'everyone answers the final dilemma');

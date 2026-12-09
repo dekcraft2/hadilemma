@@ -105,7 +105,7 @@ export default function App() {
   } else if (view === 'join') {
     body = <JoinScreen initialCode={joinCode} onJoin={joinRoom} onBack={() => setView('home')} />;
   } else {
-    body = <Home onHost={createRoom} onJoin={() => setView('join')} />;
+    body = <Home onHost={createRoom} onJoin={() => setView("join")} onToast={setToast} />;
   }
 
   return (

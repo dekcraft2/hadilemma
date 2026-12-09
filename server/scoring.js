@@ -71,3 +71,20 @@ export function joinNames(names) {
   if (names.length === 1) return names[0];
   return `${names.slice(0, -1).join(', ')} ו${names[names.length - 1]}`;
 }
+
+export const GUESS_POINTS = 200;
+export const POKER_FACE_BONUS = 250;
+
+/**
+ * Author-guessing points (secret-author mode).
+ * @param {{ authorId: string, guesses: Record<string,string>, multiplier?: number }} input
+ *   guesses: voterId -> guessed playerId
+ */
+export function scoreGuesses({ authorId, guesses, multiplier = 1 }) {
+  const voters = Object.keys(guesses);
+  const correctIds = voters.filter((id) => guesses[id] === authorId);
+  const guessPoints = {};
+  for (const id of correctIds) guessPoints[id] = GUESS_POINTS * multiplier;
+  const pokerFace = voters.length > 0 && correctIds.length === 0;
+  return { correctIds, guessPoints, pokerFace, pokerFaceBonus: pokerFace ? POKER_FACE_BONUS * multiplier : 0 };
+}

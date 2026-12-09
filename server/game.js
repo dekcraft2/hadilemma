@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { scoreDilemma, joinNames } from './scoring.js';
+import { scoreDilemma, scoreGuesses } from './scoring.js';
 import { PROMPTS, FINAL_PROMPTS } from './prompts.js';
 
 export const TOTAL_ROUNDS = 3;
@@ -12,11 +12,19 @@ export const MAX_NAME = 14;
 const SCALE = Number(process.env.TIME_SCALE || 1);
 export const DURATIONS = {
   roundIntro: 4500 * SCALE,
-  writing: 45000 * SCALE,
-  voting: 20000 * SCALE,
-  reveal: 12000 * SCALE,
-  scores: 9000 * SCALE,
+  writing: 60000 * SCALE,
+  voting: 60000 * SCALE,
+  reveal: 20000 * SCALE,
+  scores: 10000 * SCALE,
 };
+// The intro tutorial has one ~3s scene per rule; optional scenes follow the lobby settings.
+export const TUTORIAL_SCENE_MS = 3000;
+export const tutorialScenes = (settings) => [
+  'hello', 'write', 'vote',
+  ...(settings.secretAuthor ? ['guess'] : []),
+  ...(settings.drinking ? ['chaser'] : []),
+  'go',
+];
 
 export const AVATARS = ['🦊', '🐙', '🦄', '🐸', '🐼', '🦁', '🐵', '🐯', '🐨', '🐧', '🦖', '👽', '🤖', '👻', '🍕', '🌵', '🔥', '🍉'];
 
@@ -35,7 +43,7 @@ const shuffle = (arr) => {
 const freshStats = () => ({
   authorPoints: 0, maxSplits: 0, fails: 0,
   agrees: 0, disagrees: 0, majority: 0, minority: 0,
-  drinks: 0, chasers: 0,
+  chasers: 0, correctGuesses: 0, pokerFaces: 0,
 });
 
 export class GameManager {
@@ -65,6 +73,7 @@ export class GameManager {
       hostSockets: new Set(),
       lastActive: Date.now(),
       drinking: true,
+      secretAuthor: true,
       players: [],
       phase: 'lobby',
       round: 0,
@@ -77,6 +86,7 @@ export class GameManager {
       queue: [], // authorIds in voting order for the current round
       index: 0,
       votes: new Map(), // voterId -> 'agree' | 'disagree'
+      guesses: new Map(), // voterId -> guessed author id (secret-author mode)
       result: null,
       roundDeltas: {},
       skipped: [],
@@ -235,12 +245,16 @@ export class GameManager {
       this.checkEarlyAdvance(room);
     }));
 
-    socket.on('player:vote', safe(({ choice }) => {
+    socket.on('player:vote', safe(({ choice, guess }) => {
       const { room, player } = this.ctx(socket);
       if (!player || room.phase !== 'voting') fail('ההצבעה סגורה');
       if (choice !== 'agree' && choice !== 'disagree') fail('הצבעה לא חוקית');
       if (room.queue[room.index] === player.id) fail('על הדילמה שלך לא מצביעים');
       if (room.votes.has(player.id)) fail('כבר הצבעת');
+      if (room.secretAuthor) {
+        if (!guess || guess === player.id || !room.players.some((p) => p.id === guess)) fail('בחרו מי לדעתכם כתב');
+        room.guesses.set(player.id, guess);
+      }
       room.votes.set(player.id, choice);
       this.broadcast(room);
       this.checkEarlyAdvance(room);
@@ -269,6 +283,12 @@ export class GameManager {
       this.broadcast(room);
     }));
 
+    socket.on('host:setSecretAuthor', hostOnly((room, { on }) => {
+      if (room.phase !== 'lobby') fail('אפשר לשנות את זה רק לפני שמתחילים');
+      room.secretAuthor = !!on;
+      this.broadcast(room);
+    }));
+
     socket.on('host:kick', hostOnly((room, { playerId }) => {
       if (room.phase !== 'lobby') fail('אפשר להוציא שחקנים רק בלובי');
       this.removePlayer(room, playerId);
@@ -282,7 +302,7 @@ export class GameManager {
       Object.assign(room, {
         phase: 'lobby', round: 0, phaseEndsAt: null, phaseDuration: null,
         assignments: new Map(), answers: new Map(), queue: [], index: 0,
-        votes: new Map(), result: null, roundDeltas: {}, skipped: [], awards: null,
+        votes: new Map(), guesses: new Map(), result: null, roundDeltas: {}, skipped: [], awards: null,
       });
       this.broadcast(room);
     }));
@@ -318,13 +338,14 @@ export class GameManager {
     for (const p of room.players) { p.score = 0; p.stats = freshStats(); }
     room.round = 1;
     room.awards = null;
-    this.setPhase(room, 'roundIntro');
+    room.tutorial = tutorialScenes(room);
+    this.setPhase(room, 'tutorial');
   }
 
   setPhase(room, phase) {
     clearTimeout(room.timer);
     room.phase = phase;
-    const d = DURATIONS[phase] ?? null;
+    const d = phase === 'tutorial' ? room.tutorial.length * TUTORIAL_SCENE_MS * SCALE : DURATIONS[phase] ?? null;
     room.phaseDuration = d;
     room.phaseEndsAt = d ? Date.now() + d : null;
     if (d) room.timer = setTimeout(() => this.advance(room), d);
@@ -334,6 +355,7 @@ export class GameManager {
   advance(room) {
     if (!this.rooms.has(room.code)) return;
     switch (room.phase) {
+      case 'tutorial': return this.setPhase(room, 'roundIntro');
       case 'roundIntro': return this.startWriting(room);
       case 'writing': return this.startVotingRound(room);
       case 'voting': return this.reveal(room);
@@ -407,6 +429,7 @@ export class GameManager {
 
   startVoting(room) {
     room.votes = new Map();
+    room.guesses = new Map();
     room.result = null;
     this.setPhase(room, 'voting');
   }
@@ -421,8 +444,6 @@ export class GameManager {
       (choice === 'agree' ? agreeIds : disagreeIds).push(id);
     }
     const s = scoreDilemma({ agreeIds, disagreeIds, round: room.round, finalRound: TOTAL_ROUNDS });
-    const isFinal = room.round === TOTAL_ROUNDS;
-    const nameOf = (id) => room.players.find((p) => p.id === id)?.name ?? '?';
     const authorName = author?.name ?? '?';
 
     // Points
@@ -446,29 +467,30 @@ export class GameManager {
     for (const id of s.majorityIds) { const p = room.players.find((x) => x.id === id); if (p) p.stats.majority += 1; }
     for (const id of s.minorityIds) { const p = room.players.find((x) => x.id === id); if (p) p.stats.minority += 1; }
 
-    // Drinking
-    let drinkerIds = [];
-    let message;
-    if (s.outcome === 'perfect') {
-      drinkerIds = room.players.filter((p) => p.id !== authorId).map((p) => p.id);
-      message = `פיצול מושלם (50/50)! כולם שותים חוץ מ${authorName}!`;
-    } else if (s.outcome === 'fail') {
-      drinkerIds = [authorId];
-      message = `כישלון מוחלט! ${authorName} שותה לבד!`;
-    } else if (s.outcome === 'minority') {
-      drinkerIds = [...s.minorityIds];
-      message = s.minorityIds.length === 1
-        ? `המיעוט מפסיד! שלוק ל${nameOf(s.minorityIds[0])}!`
-        : `המיעוט מפסיד! ${joinNames(s.minorityIds.map(nameOf))} לוקחים שלוק!`;
-    } else {
-      message = 'אף אחד לא הצביע... ממשיכים הלאה';
+    // Author guessing (secret-author mode)
+    let g = { correctIds: [], guessPoints: {}, pokerFace: false, pokerFaceBonus: 0 };
+    const guesses = {};
+    if (room.secretAuthor) {
+      for (const [id, guess] of room.guesses) if (room.votes.has(id)) guesses[id] = guess;
+      g = scoreGuesses({ authorId, guesses, multiplier: s.multiplier });
+      for (const [id, pts] of Object.entries(g.guessPoints)) {
+        add(id, pts);
+        const p = room.players.find((x) => x.id === id);
+        if (p) p.stats.correctGuesses += 1;
+      }
+      if (g.pokerFace) {
+        add(authorId, g.pokerFaceBonus);
+        if (author) author.stats.pokerFaces += 1;
+      }
     }
-    const chaser = isFinal && drinkerIds.length > 0;
-    if (chaser) message += " + צ'ייסר! 🥃";
+
+    // Drinking (chasers only): a perfect 50/50 split sends everyone but the author to a chaser.
+    const drinkerIds = s.outcome === 'perfect' ? room.players.filter((p) => p.id !== authorId).map((p) => p.id) : [];
+    const drinkMessage = drinkerIds.length ? `פיצול 50/50 מושלם! כולם מרימים צ'ייסר חוץ מ${authorName}!` : null;
     if (room.drinking) {
       for (const id of drinkerIds) {
         const p = room.players.find((x) => x.id === id);
-        if (p) { p.stats.drinks += 1; if (chaser) p.stats.chasers += 1; }
+        if (p) p.stats.chasers += 1;
       }
     }
 
@@ -496,8 +518,13 @@ export class GameManager {
       minorityIds: s.minorityIds,
       multiplier: s.multiplier,
       drinkerIds,
-      chaser,
-      drinkMessage: message,
+      drinkMessage,
+      secretAuthor: room.secretAuthor,
+      guesses,
+      correctGuesserIds: g.correctIds,
+      guessPoints: g.guessPoints,
+      pokerFace: g.pokerFace,
+      pokerFaceBonus: g.pokerFaceBonus,
       headline,
     };
     this.setPhase(room, 'reveal');
@@ -526,9 +553,15 @@ export class GameManager {
     if (stubborn) awards.push({ key: 'stubborn', icon: '🧱', title: 'הכי עקשן', playerId: stubborn.id, detail: `חתך ב-${Math.round(ratio(stubborn, 'disagrees') * 100)}% מהמקרים` });
     const reader = best((p) => p.stats.majority, (p) => p.stats.majority > 0);
     if (reader) awards.push({ key: 'reader', icon: '🔮', title: 'קורא את החדר', playerId: reader.id, detail: `${reader.stats.majority} פעמים עם הרוב` });
+    if (room.secretAuthor) {
+      const detective = best((p) => p.stats.correctGuesses, (p) => p.stats.correctGuesses > 0);
+      if (detective) awards.push({ key: 'detective', icon: '🕵️', title: 'הבלש', playerId: detective.id, detail: `זיהה את הכותב ${detective.stats.correctGuesses} פעמים` });
+      const poker = best((p) => p.stats.pokerFaces, (p) => p.stats.pokerFaces > 0);
+      if (poker) awards.push({ key: 'poker', icon: '🃏', title: 'פוקר פייס', playerId: poker.id, detail: `אף אחד לא זיהה אותו ${poker.stats.pokerFaces} פעמים` });
+    }
     if (room.drinking) {
-      const liver = best((p) => p.stats.drinks * 10 + p.stats.chasers, (p) => p.stats.drinks > 0);
-      if (liver) awards.push({ key: 'liver', icon: '🍻', title: 'הכבד של הערב', playerId: liver.id, detail: `${liver.stats.drinks} שלוקים${liver.stats.chasers ? ` + ${liver.stats.chasers} צ'ייסרים` : ''}` });
+      const liver = best((p) => p.stats.chasers, (p) => p.stats.chasers > 0);
+      if (liver) awards.push({ key: 'liver', icon: '🍻', title: 'הכבד של הערב', playerId: liver.id, detail: `${liver.stats.chasers} צ'ייסרים` });
     }
     return awards;
   }
@@ -547,6 +580,8 @@ export class GameManager {
       phaseDuration: room.phaseDuration,
       serverNow: Date.now(),
       drinking: room.drinking,
+      secretAuthor: room.secretAuthor,
+      tutorial: room.phase === 'tutorial' ? room.tutorial : undefined,
       minPlayers: MIN_PLAYERS,
       maxPlayers: MAX_PLAYERS,
       maxAnswer: MAX_ANSWER,
@@ -582,6 +617,8 @@ export class GameManager {
       state.voting = {
         votedCount: room.votes.size,
         eligibleCount: room.players.filter((p) => p.id !== authorId).length,
+        // Only shown openly when secret-author mode is off.
+        authorId: room.secretAuthor ? undefined : authorId,
       };
     }
     if (room.phase === 'reveal') state.result = room.result;
@@ -603,6 +640,7 @@ export class GameManager {
     if (room.phase === 'voting') {
       me.isAuthor = room.queue[room.index] === player.id;
       me.vote = room.votes.get(player.id) ?? null;
+      me.guess = room.guesses.get(player.id) ?? null;
     }
     if (room.phase === 'reveal' && room.result) {
       const r = room.result;
@@ -611,11 +649,15 @@ export class GameManager {
       me.reveal = {
         isAuthor,
         side,
-        points: isAuthor ? r.authorScore : r.voterPoints[player.id] ?? 0,
-        drink: room.drinking && r.drinkerIds.includes(player.id),
-        chaser: room.drinking && r.chaser && r.drinkerIds.includes(player.id),
+        votePoints: isAuthor ? r.authorScore : r.voterPoints[player.id] ?? 0,
+        guess: r.guesses[player.id] ?? null,
+        guessedRight: r.correctGuesserIds.includes(player.id),
+        guessPoints: r.guessPoints[player.id] ?? 0,
+        pokerFaceBonus: isAuthor ? r.pokerFaceBonus : 0,
+        chaser: room.drinking && r.drinkerIds.includes(player.id),
         inMinority: r.minorityIds.includes(player.id),
       };
+      me.reveal.points = me.reveal.votePoints + me.reveal.guessPoints + me.reveal.pokerFaceBonus;
     }
     return me;
   }
